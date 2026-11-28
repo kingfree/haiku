@@ -19,8 +19,9 @@ export function ShellSidebar(props: { children?: JSX.Element; class?: string }) 
 }
 export function SidebarChrome(props: { children?: JSX.Element }) {
   // Only macOS keeps the traffic lights in the sidebar; elsewhere the sidebar starts at the top.
-  // Matches the window controls' 12pt corner inset on the other side of the window.
-  if (platform.os !== "macos") return <View class="shrink-0 h-3" />;
+  // The first group label's glyph tops sit level with the middle of the content's top bar (the
+  // search field's center line); ~3pt is the label's half-leading above its glyphs.
+  if (platform.os !== "macos") return <View class="shrink-0" style={{ height: token("navigation-bar-height") / 2 - 3 }} />;
   return <View class="shrink-0 flex-row items-center justify-between pr-2 mb-(--sidebar-top-gap)"
     style={{ height: chromeHeight() }} desktop={{ windowDrag: true }}>
     <View class="shrink-0" style={{ width: titleBar().left }} />
