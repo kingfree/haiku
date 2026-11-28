@@ -1,5 +1,8 @@
 import { cleanup, colorScheme, context, effect, nativeComponent, platform, signal, token, View, type JSX } from "nsh";
-import { titleBar } from "nsh/desktop";
+import { currentWindow, isAvailable as desktopAvailable, titleBar } from "nsh/desktop";
+import { Button as BaseButton } from "nsh/base";
+import { Icon, type IconName } from "./Icon";
+import { Tooltip } from "./Surfaces";
 
 /** One geometry policy for the main window and the settings surface. */
 export const chromeHeight = () => Math.max(token("toolbar-height"), titleBar().height);
@@ -10,6 +13,8 @@ export function ShellSidebar(props: { children?: JSX.Element; class?: string }) 
   return <View class={`shrink-0 bg-sidebar ${props.class ?? ""}`} style={{ width: token("sidebar-width") }}>{props.children}</View>;
 }
 export function SidebarChrome(props: { children?: JSX.Element }) {
+  // Only macOS keeps the traffic lights in the sidebar; elsewhere the sidebar starts at the top.
+  if (platform.os !== "macos") return <View class="shrink-0 h-2" />;
   return <View class="shrink-0 flex-row items-center justify-between pr-2 mb-(--sidebar-top-gap)"
     style={{ height: chromeHeight() }} desktop={{ windowDrag: true }}>
     <View class="shrink-0" style={{ width: titleBar().left }} />
@@ -110,5 +115,26 @@ export function NavigationBar(props: { children?: JSX.Element; floating: boolean
     <View testID="navigation-bar-divider" class="absolute bottom-0 inset-x-0 h-px bg-navigation-backdrop-border transition-opacity duration-200 motion-reduce:transition-none pointer-events-none"
       style={{ opacity: props.scrolled ? 1 : 0 }} />
     {props.children}
+  </View>;
+}
+
+/** Window controls the app draws itself where a hidden title bar leaves none (Linux/GTK
+ * reports no right-hand controls); Windows' caption buttons and macOS' traffic lights stay native. */
+export const drawsWindowControls = () => desktopAvailable && platform.os !== "macos" && titleBar().right === 0;
+function WindowControl(props: { icon: IconName; label: string; small?: boolean; onPress: () => void; testID: string }) {
+  return <BaseButton testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress}
+    tooltip={<Tooltip label={props.label} />}
+    class="size-(--compact-control-height) items-center justify-center rounded-(--radius) active:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+    <Icon name={props.icon} class={props.small ? "size-3" : "size-4"} color="foreground" />
+  </BaseButton>;
+}
+export function WindowControls(props: { onClose: () => void }) {
+  const win = currentWindow();
+  const maximized = () => win.state()?.mode === "maximized";
+  return <View class="shrink-0 flex-row items-center gap-1">
+    <WindowControl testID="window-minimize" icon="minus" label="最小化" onPress={() => win.minimize()} />
+    <WindowControl testID="window-maximize" icon="square" small label={maximized() ? "还原" : "最大化"}
+      onPress={() => win.setMode(maximized() ? "normal" : "maximized")} />
+    <WindowControl testID="window-close" icon="close" label="关闭" onPress={props.onClose} />
   </View>;
 }

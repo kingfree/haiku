@@ -6,7 +6,7 @@ import { createAppearance, modes, type AppearanceMode } from "../ui/theme";
 import { SidebarItem, SectionLabel } from "../ui/Navigation";
 import { IconButton } from "../ui/IconButton";
 import { CommandTrigger } from "../ui/SearchField";
-import { SidebarChrome, ShellFrame, ShellSidebar, NavigationBar, NavigationLayoutContext, WindowPanel } from "../ui/Chrome";
+import { SidebarChrome, ShellFrame, ShellSidebar, NavigationBar, NavigationLayoutContext, WindowPanel, WindowControls, drawsWindowControls } from "../ui/Chrome";
 import { PlaceholderPage } from "../pages/PlaceholderPage";
 import { CollectionPage } from "../pages/CollectionPage";
 import { CollectionsBrowser, PlaylistSidebar } from "../pages/CollectionsBrowser";
@@ -307,6 +307,10 @@ export function AppShell(props: {
     <If when={hasSources()}>
       <SourceChip items={pageSource.current()!.items()} value={pageSource.current()!.value()}
         disabled={navigationBlocked()} onChange={(value)=>pageSource.current()?.select(value)} />
+    </If>
+    {/* Hidden title bar without system controls (Linux): the bar ends with our own, 12pt from the edge. */}
+    <If when={drawsWindowControls()}>
+      <View class="shrink-0 -mr-3 ml-2"><WindowControls onClose={() => win.hide()} /></View>
     </If>
   </NavigationBar>;
   return <PageSourceContext.Provider value={pageSource}><PageRefreshContext.Provider value={refresh}>

@@ -119,8 +119,8 @@ fn native(registry: &mut Registry) {
         ui_asset!("icons/refresh-double.svg"),
         ui_asset!("icons/key-command.svg"),
         ui_asset!("icons/code-brackets.svg"),
-        ui_asset!("illustrations/listening.svg"),
-        ui_asset!("illustrations/listening-dark.svg"),
+        ui_asset!("icons/minus.svg"),
+        ui_asset!("icons/square.svg"),
     ]);
     registry.class::<Core>();
     registry.register::<CommandKeyboard>();
