@@ -25,6 +25,7 @@
     "picker": true,
     "speech": true,
     "openUrl": true,
-    "windows": true
+    "windows": true,
+    "application": true
   }
 }

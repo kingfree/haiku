@@ -1,23 +1,15 @@
-//! Keep NSH's delegate object and all its callbacks, overriding close only.
+//! Keep NSH's delegate object and all its callbacks; marks the native host as installed.
 use nsh_platform_macos::{
     objc2::{
         MainThreadMarker,
-        runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel},
-        sel,
+        runtime::{AnyClass, AnyObject, ClassBuilder},
     },
-    objc2_app_kit::{NSApplication, NSWindow},
+    objc2_app_kit::NSApplication,
 };
 
 static NATIVE_HOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn native_host() -> bool {
     NATIVE_HOST.load(std::sync::atomic::Ordering::Acquire)
-}
-
-unsafe extern "C" fn hide_on_close(_: *mut AnyObject, _: Sel, window: *mut NSWindow) -> Bool {
-    assert!(MainThreadMarker::new().is_some());
-    unsafe { &*window }.orderOut(None);
-    eprintln!("Haiku window close: hidden (engine retained)");
-    Bool::NO
 }
 
 /// Install on the existing main window. Called from the engine, never the UI thread.
@@ -46,16 +38,9 @@ pub fn install() -> Result<String, String> {
             return Err("NSH window/application delegates differ".into());
         }
         let subclass = AnyClass::get(c"HaikuNshCloseDelegate").unwrap_or_else(|| {
-            let mut builder = ClassBuilder::new(c"HaikuNshCloseDelegate", original).unwrap();
-            // Exact NSWindowDelegate ABI; no ivars or other method overrides.
-            unsafe {
-                builder.add_method(
-                    sel!(windowShouldClose:),
-                    hide_on_close
-                        as unsafe extern "C" fn(*mut AnyObject, Sel, *mut NSWindow) -> Bool,
-                )
-            };
-            builder.register()
+            // No overrides: closing is NSH's own path (`closeOnPress: false` + `closePress`
+            // hides the window from the app), so NSH's window state stays in sync.
+            ClassBuilder::new(c"HaikuNshCloseDelegate", original).unwrap().register()
         });
         if subclass.superclass() != Some(original)
             || subclass.instance_size() != original.instance_size()
@@ -112,6 +97,14 @@ pub fn show_main_window() {
     dispatch::Queue::main().exec_async(|| {
         let app=NSApplication::sharedApplication(MainThreadMarker::new().expect("GCD main queue"));
         if let Some(window)=app.mainWindow().or_else(||app.windows().firstObject()) {window.makeKeyAndOrderFront(None);}
+        #[allow(deprecated)] app.activateIgnoringOtherApps(true);
+    });
+}
+
+/// Bring Haiku to the front without touching its windows (NSH shows them).
+pub fn activate() {
+    dispatch::Queue::main().exec_async(|| {
+        let app=NSApplication::sharedApplication(MainThreadMarker::new().expect("GCD main queue"));
         #[allow(deprecated)] app.activateIgnoringOtherApps(true);
     });
 }

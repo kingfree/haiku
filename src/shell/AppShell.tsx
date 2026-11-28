@@ -1,5 +1,5 @@
 import { cleanup, effect, keymap, platform, signal, Text, token, View } from "nsh";
-import { currentWindow, Menu as DesktopMenu } from "nsh/desktop";
+import { Application, currentWindow, Menu as DesktopMenu } from "nsh/desktop";
 import { Scrollbar } from "nsh/base";
 import { Core, PluginService, PlayerDock, NowPlaying } from "haiku/native";
 import { createAppearance, modes, type AppearanceMode } from "../ui/theme";
@@ -82,7 +82,13 @@ export function AppShell(props: {
   keymap.bind(shortcuts.refresh, refreshPage, { when: "always" });
   const appBindings = signal<Record<string,string>>({});
   const installed=new Map<string,{chord:string;stop:()=>void}>();
-  const handlers:Record<string,()=>void>={navigateBack:goBack,navigateForward:goForward,openCommandPalette:showCommands,openSettings:showSettings,closeWindow:()=>win.close()};
+  const handlers:Record<string,()=>void>={navigateBack:goBack,navigateForward:goForward,openCommandPalette:showCommands,openSettings:showSettings,closeWindow:()=>win.hide()};
+  // close() destroys the main window's surface (a blank window when it is shown again);
+  // hiding keeps the engine and UI, and a Dock reopen brings the same window back.
+  cleanup(Application.on("reopen",()=>win.focus()));
+  // The red close button takes the same path as mod+w: NSH hides the window and keeps
+  // its state, so a reopen or the menu bar's "show main window" restores it intact.
+  cleanup(win.on("closePress",()=>win.hide()));
   function reconcileBindings(bindings:ShortcutBinding[]) {
     const app=bindings.filter(b=>b.scope==="app");
     for(const b of app) {
@@ -114,6 +120,9 @@ export function AppShell(props: {
     player.set(c.player.snapshot() as PlayerSnapshot);
     cleanup(c.player.onState((state) => player.set(state as PlayerSnapshot)));
   });
+  // Menu bar, desktop lyrics and the global shortcut ask through Core, so NSH shows the
+  // window it hid and draws it again.
+  effect(()=>{const c=core();if(c) cleanup(c.settings.onShowWindow(()=>win.focus()));});
   effect(()=>{
     const c=core();if(c) cleanup(c.settings.onOpenLyrics(()=>{
       settingsCategory.set("歌词");settingsRequest.update(v=>v+1);showSettings();
@@ -122,7 +131,7 @@ export function AppShell(props: {
   const binding=(id:string,fallback:string)=>appBindings()[id]??fallback;
   effect(() => {
     Core.initialize();
-    win.set({ title: "Haiku", titleBar: { style: "hidden", height: token("toolbar-height") } });
+    win.set({ title: "Haiku", closeOnPress: false, titleBar: { style: "hidden", height: token("toolbar-height") } });
   });
   effect(() => {
     DesktopMenu.setApplicationMenu([

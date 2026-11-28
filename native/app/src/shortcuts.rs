@@ -202,8 +202,7 @@ pub(crate) async fn dispatch(
             return Ok(());
         }
         "showMainWindow" => {
-            #[cfg(target_os = "macos")]
-            haiku_macos::lifecycle::show_main_window();
+            crate::settings::SettingsService::show_main_window(settings);
             return Ok(());
         }
         "toggleDesktopLyrics" => {

@@ -23,6 +23,7 @@ pub struct SettingsService {
     serial: Arc<tokio::sync::Mutex<()>>,
     listeners: Listeners,
     requests: Listeners,
+    show_requests: Listeners,
     next: u64,
 }
 impl SettingsService {
@@ -49,6 +50,7 @@ impl SettingsService {
             serial: Arc::new(tokio::sync::Mutex::new(())),
             listeners: Listeners::default(),
             requests: Listeners::default(),
+            show_requests: Listeners::default(),
             next: 0,
         })
     }
@@ -116,10 +118,31 @@ impl SettingsService {
         let requests=self.requests.clone();
         Stop::new(move ||{requests.0.borrow_mut().remove(&id);})
     }
+    /// Listen for native requests (menu bar, desktop lyrics, global shortcut) to show the main window.
+    /// The shell answers through NSH's window API, so NSH resumes drawing a window it hid.
+    pub fn on_show_window(&mut self, #[args(request)] listener:Callback<JsonValue>)->Stop {
+        self.next+=1;let id=self.next;
+        self.show_requests.0.borrow_mut().insert(id,listener);
+        let requests=self.show_requests.clone();
+        Stop::new(move ||{requests.0.borrow_mut().remove(&id);})
+    }
+    /// Show and focus the main window. Ordering it front natively would bypass NSH, which keeps
+    /// a window hidden through its own API undrawn (a blank window).
+    pub fn show_main_window(this:Instance<Self>) {
+        let delivered=this.with(|s|{
+            let requests=s.show_requests.0.borrow();
+            for cb in requests.values(){cb.post(serde_json::Value::Null);}
+            !requests.is_empty()
+        });
+        #[cfg(target_os="macos")]
+        if this.with(|s|!s.bridge.isolated()) && haiku_macos::lifecycle::native_host(){
+            if delivered {haiku_macos::lifecycle::activate();} else {haiku_macos::lifecycle::show_main_window();}
+        }
+        let _=delivered;
+    }
     /// Open the existing settings overlay at Lyrics; repeated requests work while already open.
     pub fn open_lyrics_settings(this:Instance<Self>) {
-        #[cfg(target_os="macos")]
-        if this.with(|s|!s.bridge.isolated()) && haiku_macos::lifecycle::native_host(){haiku_macos::lifecycle::show_main_window();}
+        Self::show_main_window(this.clone());
         this.with(|s|{for cb in s.requests.0.borrow().values(){cb.post(serde_json::Value::Null);}});
     }
     /// Open the non-modal NSFontPanel. Isolated fixtures and Headless never create AppKit panels.

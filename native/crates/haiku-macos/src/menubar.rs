@@ -97,7 +97,7 @@ mod imp {
 
     use cocoa::appkit::NSStatusBar;
     use cocoa::base::{id, nil, NO, YES};
-    use cocoa::foundation::{NSPoint, NSRect, NSSize};
+    use cocoa::foundation::{NSPoint, NSRect, NSSize, NSString};
     use dispatch::Queue;
     use objc::declare::ClassDecl;
     use objc::runtime::{Class, Object, Sel, BOOL};
@@ -583,6 +583,25 @@ mod imp {
                     append_menu_item(menu, spec, target);
                 }
             }
+
+            // Popped up from the status item, the menu would inherit the menu bar's appearance,
+            // which follows the wallpaper (often dark); match the system's light/dark setting.
+            let defaults: id = msg_send![class!(NSUserDefaults), standardUserDefaults];
+            let key = NSString::alloc(nil).init_str("AppleInterfaceStyle");
+            let style: id = msg_send![defaults, stringForKey: key];
+            let _: () = msg_send![key, release];
+            let dark = style != nil && {
+                let utf8: *const std::os::raw::c_char = msg_send![style, UTF8String];
+                std::ffi::CStr::from_ptr(utf8).to_bytes() == b"Dark"
+            };
+            let name = NSString::alloc(nil).init_str(if dark {
+                "NSAppearanceNameDarkAqua"
+            } else {
+                "NSAppearanceNameAqua"
+            });
+            let appearance: id = msg_send![class!(NSAppearance), appearanceNamed: name];
+            let _: () = msg_send![name, release];
+            let _: () = msg_send![menu, setAppearance: appearance];
 
             let loc = NSPoint::new(0.0, -4.0);
             let _: BOOL =

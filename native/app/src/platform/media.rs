@@ -50,7 +50,7 @@ pub(super) fn initialize(
                             .set(bridge.collections.revision());
                         match action {
                             crate::menubar::HostAction::ShowWindow => {
-                                haiku_macos::lifecycle::show_main_window()
+                                crate::settings::SettingsService::show_main_window(settings.clone())
                             }
                             crate::menubar::HostAction::Quit => haiku_macos::lifecycle::quit(),
                             crate::menubar::HostAction::ToggleLyrics => {
@@ -107,7 +107,7 @@ pub(super) fn initialize(
                         use crate::desktop_lyrics::Action;
                         match action {
                             Action::Patch(patch)=>{crate::settings::SettingsService::update(settings.clone(),patch).await?;},
-                            Action::ShowApp=>haiku_macos::lifecycle::show_main_window(),
+                            Action::ShowApp=>crate::settings::SettingsService::show_main_window(settings.clone()),
                             Action::Settings=>crate::settings::SettingsService::open_lyrics_settings(settings.clone()),
                             Action::Position(position)=>{
                                 let path=bridge.data_root().join("haiku_state/desktop-lyrics-position.json");
