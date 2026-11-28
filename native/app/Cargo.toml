@@ -1,0 +1,43 @@
+[package]
+name = "nsh-app-haiku"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+haiku-services = { path = "../crates/haiku-services" }
+uuid.workspace = true
+tempfile.workspace = true
+qrcode = { version = "0.14.1", default-features = false, features = ["image"] }
+image.workspace = true
+haiku-plugins = { path = "../crates/haiku-plugins" }
+nsh-core = "0.7.2"
+nsh-base = "0.7.2"
+haiku-model.workspace = true
+haiku-audio.workspace = true
+haiku-store.workspace = true
+haiku-library.workspace = true
+haiku-lyrics.workspace = true
+haiku-palette = { path = "../crates/haiku-palette" }
+log.workspace = true
+base64.workspace = true
+haiku-playback = { path = "../crates/haiku-playback" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+futures.workspace = true
+reqwest.workspace = true
+notify = "8.2"
+
+haiku-macos = { path = "../crates/haiku-macos" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = "=0.7.2"
+
+[dev-dependencies]
+lofty.workspace = true
+haiku-library = { workspace = true, features = ["test-support"] }
+nsh-engine = { version = "0.7.2", default-features = false, features = ["js"] }
+nsh-testing = { version = "0.7.2", default-features = false }
+haiku-jsrt = { path = "../crates/haiku-jsrt" }

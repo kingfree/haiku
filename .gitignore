@@ -1,0 +1,9 @@
+.nsh/
+target/
+native/target/
+.DS_Store
+.artifacts/
+dev-suite/
+.agents/
+.claude/
+skills-lock.json

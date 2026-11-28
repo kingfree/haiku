@@ -1,0 +1,24 @@
+# macOS 27's dyld rejects stripped proc-macro dylibs. Keep build-time
+# dependencies unstripped in both the native and NSH-generated workspaces.
+[profile.dev.build-override]
+strip = false
+
+[profile.release.build-override]
+strip = false
+
+# objc2 verifies every Objective-C message's signature against the runtime in
+# debug builds (msg_send_check → class_getInstanceMethod). The macOS host sends
+# thousands per frame while scrolling, which halved the development frame rate.
+[profile.dev.package.objc2]
+debug-assertions = false
+
+# nsh-core 0.7.2 with one fix (vendor/nsh-core/src/core/mod.rs, "Haiku patch"):
+# a list cell placed again after a `display: none` around its list now gives
+# its views their frames back. A horizontal list's cells (the home page's
+# song shelves) were not laid out again when the page showed (their cross
+# size, the height, had not changed), so their content kept the empty frames
+# it got while hidden. Regression test: dev-suite/HomeReturn.test.tsx (local;
+# copy it and HomeReturnFixture.tsx to the repo root, `nsh test HomeReturn.test.tsx`).
+# Drop once upstream fixes it.
+[patch.crates-io]
+nsh-core = { path = "vendor/nsh-core" }

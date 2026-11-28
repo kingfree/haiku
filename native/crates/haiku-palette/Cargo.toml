@@ -1,0 +1,14 @@
+[package]
+name = "haiku-palette"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+serde.workspace = true
+image.workspace = true
+material-colors.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

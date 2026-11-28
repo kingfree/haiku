@@ -1,0 +1,17 @@
+{
+  "extends": "./.nsh/tsconfig.json",
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ],
+  "exclude": [
+    "dev-suite",
+    "target",
+    "native/target",
+    ".nsh"
+  ],
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true
+  }
+}

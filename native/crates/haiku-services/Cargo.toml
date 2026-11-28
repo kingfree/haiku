@@ -1,0 +1,30 @@
+[package]
+name = "haiku-services"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+haiku-model.workspace = true
+haiku-store.workspace = true
+haiku-library.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+lofty.workspace = true
+base64.workspace = true
+flate2 = "1"
+chrono = "0.4"
+zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
+tempfile.workspace = true
+haiku-plugins = { path = "../haiku-plugins" }
+
+[dev-dependencies]
+tempfile.workspace = true
+haiku-library = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "=3.7.0"
