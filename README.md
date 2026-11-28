@@ -2,6 +2,26 @@
 
 基于 [Native Shell (NSH)](https://github.com/longbridge/nsh) 构建的 macOS 多插件桌面音乐播放器。前端界面使用 TypeScript / TSX，核心音频播放、曲库、存储与插件运行时均在同进程内由 Rust 实现。
 
+## 界面预览
+
+### 发现与推荐首页
+
+整合多插件音源切换、全局搜索 / 命令面板（`⌘K`）、聚合歌单与插件歌单侧边栏，以及底部 macOS 原生毛玻璃播放控制栏。
+
+![发现与推荐首页](screenshots/home.png)
+
+### 歌单详情页
+
+支持按专辑封面自动取色并搭配顶部字符纹理装饰，提供一键播放全部、批量下载及原生曲目列表展示。
+
+![歌单详情页](screenshots/list.png)
+
+### 正在播放页
+
+基于封面 Material You 动态取色的双栏沉浸式播放界面，左侧展示专辑封面与播放控制，右侧同步呈现逐字滚动歌词。
+
+![正在播放页](screenshots/playing.png)
+
 ## 核心特性
 
 - **音频播放与音效**：基于 Symphonia 与 rodio 的流式边下边解码引擎、有界内存与磁盘前缀缓存、无缝切歌、均衡器（EQ）、响度归一化与睡眠定时。
@@ -18,7 +38,24 @@
 - **`feiniu`**：支持飞牛音乐（fnOS）曲库连接。
   - **网络与中转说明**：填写 `http://` 或 `https://` 地址时为直连模式，仅与你配置的服务器通信；填写 **FN ID** 时，插件会通过飞牛官方 FN Connect 解析服务（`https://5ddd.com/api/v1/fn/con`）获取对应的 `<fnId>.5ddd.com` 中继地址并经该服务转发请求。
 
-## 环境要求
+## 安装与使用（macOS）
+
+要求 **macOS 14+**。从 Release 页面按本机芯片架构下载对应 `.zip` 压缩包：
+
+- **Apple Silicon（M 系列芯片）**：`Haiku-<version>-macos-arm64.zip`
+- **Intel 芯片（AMD64 / x86_64）**：`Haiku-<version>-macos-x86_64.zip`
+
+解压后将 `Haiku.app` 拖入「应用程序（`/Applications`）」目录。
+
+> **首次打开提示「已损坏，无法打开」或「无法验证开发者」？**
+>
+> 本项目暂未使用 Apple 开发者证书签名与公证，直接打开可能会被 macOS Gatekeeper 拦截。请在终端执行以下命令清除隔离属性后再启动：
+>
+> ```sh
+> xattr -cr /Applications/Haiku.app
+> ```
+
+## 开发环境要求
 
 - macOS 14+
 - [Rust 工具链](https://rustup.rs/)（支持 Rust 2024 edition）
