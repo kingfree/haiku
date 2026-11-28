@@ -17,6 +17,7 @@ import { IconButton } from "../ui/IconButton";
 import { Icon, type IconName } from "../ui/Icon";
 import { Dialog } from "../ui/Surfaces";
 import { AppearanceOptions } from "../ui/AppearanceOptions";
+import { AppIconOptions, appIconSwitching } from "../ui/AppIconOptions";
 import { ShellSidebar, WindowPanel } from "../ui/Chrome";
 
 const categories = [
@@ -71,6 +72,7 @@ export function Settings(props: { open: boolean; onClose: () => void; appearance
         {/* Hidden checked Radio rings paint at the zero-size origin; mount only the active panel. */}
         <If when={selected() === "外观"}><View class="w-full flex-col">
           <AppearanceOptions appearance={props.appearance} />
+          <If when={appIconSwitching && !!settings.value()}><View class="mt-5"><AppIconOptions settings={settings} /></View></If>
         </View></If>
         <If when={!!settings.value()}>
           <If when={selected() === "同步"}><View class="w-full flex-col"><SyncSettings settings={settings} /></View></If>

@@ -84,6 +84,8 @@ pub struct Settings {
     pub download_follow_playlist_removal: bool,
     /// Shows the developer tools entry in the main sidebar.
     pub developer_mode: bool,
+    /// The Dock icon chosen in Settings: `vinyl` (the packaged icon), `headphones`, `moon` or `cassette`.
+    pub app_icon: String,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -123,6 +125,7 @@ impl Default for Settings {
             auto_download_playlists: vec![],
             download_follow_playlist_removal: false,
             developer_mode: false,
+            app_icon: "vinyl".into(),
             extra: BTreeMap::new(),
         }
     }

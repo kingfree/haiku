@@ -10,13 +10,18 @@ mod media;
 mod menubar;
 #[cfg(target_os="macos")]
 mod desktop_lyrics;
+#[cfg(target_os = "macos")]
+mod app_icon;
 pub(crate) fn initialize_media(
     bridge: std::rc::Rc<crate::core::CoreBridge>,
     settings: nsh_core::prelude::Instance<crate::settings::SettingsService>,
     native: bool,
 ) {
     #[cfg(target_os = "macos")]
-    media::initialize(bridge, settings, native);
+    {
+        app_icon::initialize(bridge.clone());
+        media::initialize(bridge, settings, native);
+    }
     #[cfg(not(target_os = "macos"))]
     let _ = (bridge, settings, native);
 }

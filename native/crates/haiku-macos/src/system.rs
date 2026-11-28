@@ -233,6 +233,27 @@ mod mac {
     pub fn keep_awake(enabled: bool) -> Result<bool, String> {
         dispatch::Queue::main().exec_sync(move || keep_awake_main(enabled))
     }
+    /// The Dock and app switcher icon while the app runs; `None` restores the bundle's.
+    pub fn set_app_icon(png: Option<&'static [u8]>) {
+        dispatch::Queue::main().exec_async(move || unsafe {
+            let app: id = msg_send![class!(NSApplication), sharedApplication];
+            let image: id = match png {
+                Some(bytes) => {
+                    let data: id = msg_send![class!(NSData), dataWithBytes: bytes.as_ptr() length: bytes.len()];
+                    let image: id = msg_send![class!(NSImage), alloc];
+                    let image: id = msg_send![image, initWithData: data];
+                    if image == nil {
+                        eprintln!("Haiku app icon: the image could not be decoded");
+                        return;
+                    }
+                    let _: id = msg_send![image, autorelease];
+                    image
+                }
+                None => nil,
+            };
+            let _: () = msg_send![app, setApplicationIconImage: image];
+        });
+    }
 }
 
 pub fn media_update(info: MediaInfo) -> bool {
@@ -260,6 +281,14 @@ pub fn keep_awake(enabled: bool) -> Result<bool, String> {
         let _ = enabled;
         Err("Display sleep assertion is unsupported on this platform".into())
     }
+}
+
+/// Sets the Dock icon for this run (macOS); a no-op elsewhere.
+pub fn set_app_icon(png: Option<&'static [u8]>) {
+    #[cfg(target_os = "macos")]
+    mac::set_app_icon(png);
+    #[cfg(not(target_os = "macos"))]
+    let _ = png;
 }
 
 pub fn media_snapshot() -> serde_json::Value {

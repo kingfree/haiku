@@ -5,7 +5,18 @@
   "build": 1,
   "rust": "../native/app",
   "theme": "../src/ui/theme/haiku.json",
-  "icon": "../assets/app-icon.png",
+  "icon": {
+    "macos": "../assets/icon/macos.png",
+    "ios": "../assets/icon/ios.png",
+    "windows": "../assets/icon/desktop.png",
+    "linux": "../assets/icon/desktop.png",
+    "web": "../assets/icon/web.png",
+    "android": {
+      "foreground": "../assets/icon/android-foreground.png",
+      "background": "#F5E6D5",
+      "monochrome": "../assets/icon/android-monochrome.png"
+    }
+  },
   "capabilities": {
     "network": { "hosts": ["*"] },
     "webview": { "hosts": ["*"] },

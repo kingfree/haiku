@@ -29,6 +29,8 @@ export interface SettingsSnapshot {
   scrapersDisabled?: string[]; scraperOrder?: string[]; scrapeUseMusicPlugins?: boolean;
   scrapeMode?: "missing" | "replace";
   developerMode?: boolean;
+  /** The Dock icon (macOS): "vinyl" | "headphones" | "moon" | "cassette". */
+  appIcon?: string;
 }
 export interface CustomLyricsProvider {
   id: string; name: string; urlTemplate: string; responseType: string;
