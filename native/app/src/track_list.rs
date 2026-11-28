@@ -36,6 +36,9 @@ pub struct TrackListProps {
     pub header: Prop<Option<Slot>>,
     /// Pagination and status below the songs.
     pub footer: Prop<Option<Slot>>,
+    /// `#rrggbb` replacing the theme's `primary` in this list's highlights (playing row, likes),
+    /// already resolved for the appearance shown; `None` keeps `primary`.
+    pub accent: Prop<Option<SharedString>>,
 }
 /// Commands and selection requests from the list; the consumer owns playback/editor actions.
 #[derive(Clone, Debug, PartialEq, Event)]
@@ -61,6 +64,11 @@ pub enum TrackListEvent {
 }
 /** How far `ScrollOffset` follows the scroll; beyond it the offset stays at this value. */
 const SCROLL_TRACK: f32 = 64.;
+/// The list's highlight color: the page's `accent` when it gives one, else the theme's `primary`.
+fn accent(props: TrackListProps) -> AdaptiveColor {
+    props.accent.get().and_then(|hex| nsh_core::Hsla::parse_hex(&hex).ok()).map(AdaptiveColor::from)
+        .unwrap_or_else(|| theme().primary)
+}
 fn source(props: TrackListProps) -> Option<Source> {
     track_source::get(props.source.get())
 }
@@ -593,7 +601,7 @@ pub fn TrackList(props: TrackListProps, cx: Scope<TrackListEvent>) -> impl IntoE
                                 if id_at(props, at).is_some_and(|id| {
                                     props.current_id.get().is_some_and(|v| v.as_str() == id)
                                 }) {
-                                    theme().primary
+                                    accent(props)
                                 } else {
                                     theme().muted_foreground
                                 }
@@ -683,7 +691,7 @@ pub fn TrackList(props: TrackListProps, cx: Scope<TrackListEvent>) -> impl IntoE
                                 })
                                 .w_5()
                                 .text_sm()
-                                .text_color(move || theme().primary)
+                                .text_color(move || accent(props))
                             },
                         ))
                         .child(row_menu_button(props, at, cx));
@@ -820,15 +828,15 @@ fn detail_list(
                     .child(view().flex_1().min_w_0().gap(px(1.))
                         .child(text(move || track.with(|t| t.as_ref().map(|t| t.title.clone()).unwrap_or_default()))
                             .text_xs().app_class("font-medium").truncate()
-                            .text_color(move || if playing() { theme().primary } else { theme().foreground }))
+                            .text_color(move || if playing() { accent(props) } else { theme().foreground }))
                         .child(text(move || track.with(|t| t.as_ref().map(artist_names).filter(|a| !a.is_empty())
                             .map(|a| a.join(" / ")).unwrap_or_else(|| "未知艺术家".into())))
                             .app_class("text-(--detail-artist-size)").truncate()
-                            .text_color(move || if playing() { theme().primary } else { theme().muted_foreground }))))
+                            .text_color(move || if playing() { accent(props) } else { theme().muted_foreground }))))
                 .child(text(move || track.with(|t| t.as_ref().and_then(|t| t.album.as_ref())
                     .map(|a| a.title.clone()).unwrap_or_else(|| "—".into())))
                     .flex_1().min_w_0().app_class("pr-6 text-xs").truncate()
-                    .text_color(move || if playing() { theme().primary } else { theme().muted_foreground }))
+                    .text_color(move || if playing() { accent(props) } else { theme().muted_foreground }))
                 .child(view().w_14().flex_shrink_0().child(nsh_base::button()
                     .accessibility_label(move || Some(if liked.get() { "取消喜欢".into() } else { "喜欢".into() }))
                     .disabled(write.is_none())

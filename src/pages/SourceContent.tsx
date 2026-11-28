@@ -35,7 +35,7 @@ export function SourceGrid(props: { items: any[]; navigate: (route: Route) => vo
 /** Remote rows share the existing native menus for likes and adding to user playlists. */
 export function SourceTracks(props: { core: Core; tracks: any[]; active: boolean; fit?: boolean;
   detail?: boolean; fixedHeading?: boolean; insertOnPlay?: boolean; header?: JSX.Element; footer?: JSX.Element; onScrolled?: (scrolled: boolean) => void; onScrollOffset?: (offset: number) => void;
-  onLoadMore?: () => void }) {
+  onLoadMore?: () => void; /** Replaces `primary` in the list's highlights (a cover-tinted page). */ accent?: string | null }) {
   const selected = signal<string[]>([]);
   const error = signal(""), creating = signal<any[] | null>(null);
   const player = mirrorCore(props.core).player;
@@ -67,7 +67,7 @@ export function SourceTracks(props: { core: Core; tracks: any[]; active: boolean
     <If when={!props.detail && !!selected().length && !!handle()}>{selectionBar()}</If>
     <If when={!!handle()}>
       <TrackList class="flex-1 min-h-0" source={handle()!} active={props.active && !creating()}
-        detail={props.detail} fixedHeading={props.fixedHeading} header={props.detail ? detailHeader() : props.header} footer={props.footer}
+        detail={props.detail} fixedHeading={props.fixedHeading} accent={props.accent ?? null} header={props.detail ? detailHeader() : props.header} footer={props.footer}
         bottomInset={props.detail?token("dock-scroll-clearance"):0}
         currentId={player()?.current ? JSON.stringify([(player().current as any).source, "track", player().current!.id]) : null}
         onSelectionChange={e => selected.set(e.ids)} onScrollChange={e => props.onScrolled?.(e.scrolled)}

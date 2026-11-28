@@ -151,3 +151,19 @@ export function brandPalette(seed: string, dark: boolean): Record<string, string
     "dock-on-dark-surface": oklch(0.25, 0.02 * k, h, 0.16),
   };
 }
+
+/** The roles a cover-tinted page uses in place of `primary`, `primary-soft` and its text. */
+export type Accent = { primary: string; soft: string; onSoft: string };
+
+/**
+ * The accent of a page tinted by its cover, from a cover color (`ink`; only its hue and chroma count),
+ * with the same lightness structure as a brand's. `null` for a near-gray cover: the page keeps the theme's.
+ */
+export function coverAccent(ink: string, dark: boolean): Accent | null {
+  const [, c, h] = hexToOklch(ink);
+  if (c < 0.03) return null;
+  const vivid = Math.min(Math.max(c * 1.3, 0.1), 0.18);
+  return dark
+    ? { primary: oklch(0.76, vivid * 0.78, h), soft: oklch(0.3, vivid * 0.3, h), onSoft: oklch(0.82, vivid * 0.7, h) }
+    : { primary: oklch(0.58, vivid, h), soft: oklch(0.94, vivid * 0.2, h), onSoft: oklch(0.5, vivid, h) };
+}

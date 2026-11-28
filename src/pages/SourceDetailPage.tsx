@@ -9,6 +9,7 @@ import { ActionMenu, Dialog, type ActionMenuItem } from "../ui/Surfaces";
 import { AutoDownloadControls } from "../ui/AutoDownloadControls";
 import { DetailAction, DetailHeader, DetailLoadingSkeleton } from "../ui/DetailHeader";
 import { DetailSky } from "../ui/DetailSky";
+import { playlistAccent } from "../ui/theme";
 import { usePageRefresh } from "../shell/pageRefresh";
 import { navigationOffset, navigationScroll, NavigationScrollArea, NavigationScrollHeader } from "../ui/Chrome";
 
@@ -74,6 +75,8 @@ export function SourceDetailPage(props: { core: Core; reference: string; active:
         cover:result.info.cover,trackCount:result.info.track_count ?? undefined});
     }
   });
+  // Only playlists follow their cover; albums and artists keep the theme's primary.
+  const accent = playlistAccent(props.core, () => isPlaylist() ? info()?.cover : undefined, () => info()?.reference?.source);
   const favoriteId = () => {
     collections.revision();
     const r = info()?.reference;
@@ -155,7 +158,7 @@ export function SourceDetailPage(props: { core: Core; reference: string; active:
         </Scroll>
       </If>
       <If when={!!info()}>
-        <SourceTracks core={props.core} tracks={tracks()} active={props.active && !unfavorite() && !expanded()} detail onScrolled={scrolled} onScrollOffset={offset}
+        <SourceTracks core={props.core} tracks={tracks()} active={props.active && !unfavorite() && !expanded()} detail accent={accent()?.primary} onScrolled={scrolled} onScrollOffset={offset}
           onLoadMore={() => wantMore.set(true)}
           header={<NavigationScrollHeader class="gap-2">
             <If when={isPlaylist()}>
@@ -168,7 +171,7 @@ export function SourceDetailPage(props: { core: Core; reference: string; active:
             <DetailHeader playlist={isPlaylist()} title={info().title} cover={info().cover} description={info().description}
               metadata={[info().creator || info().subtitle || (info().artists ?? []).map((a:any)=>typeof a==="string"?a:a.name).join(" / "),
                 info().track_count != null ? `${info().track_count} 首` : null, info().year].filter(Boolean).join(" · ")}>
-              <DetailAction label="播放全部" icon="play" primary pill={isPlaylist()} disabled={!tracks().length || busy()} onPress={() => void act(() => play(false))} />
+              <DetailAction label="播放全部" icon="play" primary accent={accent()} pill={isPlaylist()} disabled={!tracks().length || busy()} onPress={() => void act(() => play(false))} />
               <If when={info().reference?.kind !== "artist"}>
                 <DetailAction label="下载全部" icon="download" pill={isPlaylist()} disabled={busy()} onPress={() => void act(() => props.core.downloads.enqueue(info().reference))} />
               </If>

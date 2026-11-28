@@ -1,7 +1,8 @@
-import { cleanup, effect, setColorScheme, signal } from "nsh";
+import { cleanup, colorScheme, effect, resource, setColorScheme, signal } from "nsh";
 import { Core } from "haiku/native";
 import base from "./haiku.json";
-import { brandPalette } from "./palette";
+import { brandPalette, coverAccent, type Accent } from "./palette";
+export type { Accent } from "./palette";
 
 export type AppearanceMode = "system" | "light" | "dark";
 export const brands = [
@@ -60,4 +61,21 @@ export function createAppearance(initialMode?: AppearanceMode) {
   return { mode, brand, detailSky, error, setMode: (themeMode: AppearanceMode) => update({ themeMode }),
     setBrand: (brandColor: Brand) => update({ brandColor }),
     setDetailSky: (detailSky: boolean) => update({ detailSky }) };
+}
+
+/**
+ * The playlist detail page's accent under the plain (素) theme: `primary` follows the cover there,
+ * and only there. `null` under any other brand, without a cover, or for a near-gray cover.
+ */
+export function playlistAccent(core: Core, cover: () => string | undefined, source: () => string | undefined) {
+  const plain = signal((core.settings.get() as { brandColor?: string }).brandColor === "neutral");
+  cleanup(core.settings.onChange((next) => plain.set((next as { brandColor?: string }).brandColor === "neutral")));
+  const sky = resource(() => plain() && cover() ? [source() ?? "", cover()!] as const : undefined,
+    async ([source, cover]) => await core.coverSky(source, cover) as { light: { ink: string }; dark: { ink: string } } | null);
+  return (): Accent | null => {
+    const s = plain() && cover() ? sky() : null;
+    if (!s) return null;
+    const dark = colorScheme() === "dark";
+    return coverAccent(dark ? s.dark.ink : s.light.ink, dark);
+  };
 }

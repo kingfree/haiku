@@ -2,6 +2,7 @@ import { createMotion, Image, Text, View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { focus } from "./Button";
 import { Icon, type IconName } from "./Icon";
+import type { Accent } from "./theme";
 
 /** Shared playlist geometry follows the reference desktop detail page. */
 export function DetailHeader(props: {
@@ -28,13 +29,18 @@ export function DetailHeader(props: {
 
 export function DetailAction(props: {
   label: string; icon: IconName; primary?: boolean; pill?: boolean; disabled?: boolean; onPress:()=>void;
+  /** Replaces the primary action's theme colors (a cover-tinted page). */
+  accent?: Accent | null;
 }) {
+  const accent = () => props.primary ? props.accent ?? undefined : undefined;
   return <BaseButton accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress}
     class={`flex-row items-center justify-center gap-2 min-h-9 px-3.5 py-2 disabled:opacity-40 ${focus}
       ${props.pill ? "rounded-full" : "rounded-(--radius)"}
-      ${props.primary?"bg-primary-soft active:bg-primary-soft/70":"bg-secondary active:bg-muted"}`}>
-    <Icon name={props.icon} small color={props.primary?"primary-soft-foreground":"foreground"} />
-    <Text class={`text-(--detail-description-size) font-medium ${props.primary?"text-primary-soft-foreground":"text-foreground"}`}>{props.label}</Text>
+      ${accent()?"active:opacity-70":props.primary?"bg-primary-soft active:bg-primary-soft/70":"bg-secondary active:bg-muted"}`}
+    style={accent() ? { backgroundColor: accent()!.soft } : {}}>
+    <Icon name={props.icon} small color={props.primary?"primary-soft-foreground":"foreground"} tint={accent()?.onSoft} />
+    <Text class={`text-(--detail-description-size) font-medium ${props.primary?"text-primary-soft-foreground":"text-foreground"}`}
+      style={accent() ? { color: accent()!.onSoft } : {}}>{props.label}</Text>
   </BaseButton>;
 }
 

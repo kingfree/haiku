@@ -5,6 +5,7 @@ import { mirrorCore } from "../state/core";
 import { Button } from "../ui/Button";
 import { DetailAction, DetailHeader, DetailLoadingSkeleton } from "../ui/DetailHeader";
 import { DetailSky } from "../ui/DetailSky";
+import { playlistAccent } from "../ui/theme";
 import { ActionMenu, Menu, MenuItem, Dialog, type ActionMenuItem } from "../ui/Surfaces";
 import { SearchField } from "../ui/SearchField";
 import { PlaylistEditor } from "./PlaylistEditor";
@@ -89,12 +90,13 @@ export function CollectionPage(props: { core: Core; id: string; active: boolean;
     });
   }
   const cover = () => collection()?.cover || covers().find((cover):cover is string=>!!cover);
+  const accent = playlistAccent(props.core, cover, () => sources()[0]);
   const header = () => <NavigationScrollHeader class="gap-3 pb-2">
       <DetailSky core={props.core} active={props.active} cover={cover()} source={sources()[0]} />
       <DetailHeader playlist title={collection()?.title ?? (liked ? "喜欢" : "歌单已删除")}
         cover={cover()}
         description={collection()?.description} metadata={`${collection()?.trackCount ?? 0} 首`}>
-        <DetailAction label="播放全部" icon="play" primary pill disabled={!collection()?.trackCount || !source()}
+        <DetailAction label="播放全部" icon="play" primary accent={accent()} pill disabled={!collection()?.trackCount || !source()}
           onPress={() => void act(() => service.playSource(source()!, ""))} />
         <DetailAction label="下载全部" icon="download" pill disabled={!collection()?.trackCount}
           onPress={() => void act(() => props.core.downloads.enqueue(service.tracks(props.id)))} />
@@ -164,7 +166,7 @@ export function CollectionPage(props: { core: Core; id: string; active: boolean;
         </If>
       </NavigationScrollHeader>
     </View></NavigationScrollArea>}>
-      <NavigationScrollArea><TrackList detail header={header()} bottomInset={token("dock-scroll-clearance")} source={source()!}
+      <NavigationScrollArea><TrackList detail accent={accent()?.primary ?? null} header={header()} bottomInset={token("dock-scroll-clearance")} source={source()!}
         active={props.active && !editor() && !deleting() && !trackEditor()}
         currentId={player()?.current ? JSON.stringify([(player().current as any).source, "track", player().current!.id]) : null}
         onPlay={(event) => void act(() => service.playSource(event.source, event.id))}

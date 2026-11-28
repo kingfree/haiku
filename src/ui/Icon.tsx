@@ -44,6 +44,8 @@ export function Icon(props: {
   name: IconName;
   class?: string;
   color?: "foreground" | "primary" | "primary-foreground" | "muted-foreground" | "sidebar-foreground" | "cover-foreground" | "destructive" | "selection-foreground" | "selection-icon" | "primary-soft-foreground";
+  /** A data color (a cover's) in place of `color`'s token. */
+  tint?: string;
   small?: boolean;
   sidebar?: boolean;
   navigation?: boolean;
@@ -52,5 +54,5 @@ export function Icon(props: {
   return <Image src={icons[props.name]} class={props.class ?? (props.navigation
     ? props.name === "sync" ? "size-(--navigation-refresh-icon-size)" : "size-(--navigation-icon-size)"
     : props.sidebar ? "size-(--sidebar-icon-size)" : props.small ? "size-4" : "size-5")}
-    style={{ tintColor: token(props.color ?? "foreground") }} />;
+    style={{ tintColor: props.tint ?? token(props.color ?? "foreground") }} />;
 }
