@@ -34,6 +34,8 @@ import { createPageSource, PageSourceContext } from "./pageSource";
 import { TrackEditor } from "../pages/TrackEditor";
 import { SourceChip } from "../ui/SourceChip";
 
+/** Standard and comfortable-minimum window sizes (STANDARDS.md). */
+const DEFAULT_WINDOW = { width: 1200, height: 800 }, MIN_WINDOW = { width: 900, height: 700 };
 export function AppShell(props: {
   initialMode?: AppearanceMode; initialOverlay?: "settings" | "command";
   initialDownloadDirectory?: string;
@@ -131,7 +133,17 @@ export function AppShell(props: {
   const binding=(id:string,fallback:string)=>appBindings()[id]??fallback;
   effect(() => {
     Core.initialize();
-    win.set({ title: "Haiku", closeOnPress: false, titleBar: { style: "hidden", height: token("toolbar-height") } });
+    win.set({ title: "Haiku", closeOnPress: false, minSize: MIN_WINDOW, titleBar: { style: "hidden", height: token("toolbar-height") } });
+  });
+  // The implicit main window opens at the platform's default size (tiny on GTK): the first time
+  // it shows below the comfortable minimum, give it the standard size and center it.
+  let sized = false;
+  effect(() => {
+    const state = win.state();
+    if (sized || !state) return;
+    sized = true;
+    const { width, height } = state.contentBounds.size;
+    if (width < MIN_WINDOW.width || height < MIN_WINDOW.height) { win.setBounds({ size: DEFAULT_WINDOW }); win.center(); }
   });
   effect(() => {
     DesktopMenu.setApplicationMenu([
