@@ -278,8 +278,8 @@ fn wrap_row_context_menu(
     {
         context_menu()
             .popup_class(POPUP)
-            .on_open_change(move |event: &nsh_base::MenuEvent| {
-                if matches!(event, nsh_base::MenuEvent::OpenChange(true, _))
+            .on_open_change(move |event: &nsh_base::ContextMenuEvents| {
+                if matches!(event, nsh_base::ContextMenuEvents::OpenChange(true, _))
                     && let Some(s) = source(props)
                     && !id_at(props, at)
                         .is_some_and(|id| s.selected.with_untracked(|set| set.contains(&id)))
