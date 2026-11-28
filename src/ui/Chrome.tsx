@@ -125,9 +125,8 @@ export function NavigationBar(props: { children?: JSX.Element; floating: boolean
   </View>;
 }
 
-/** Window controls the app draws itself: on Linux a hidden title bar takes GTK's buttons with it
- * (even though titleBar().right still reports their width); Windows' caption buttons and macOS'
- * traffic lights stay native. */
+/** Window controls the app draws itself on Linux, where the native layer empties GTK's own
+ * (platform/gtk_controls.rs); Windows' caption buttons and macOS' traffic lights stay native. */
 export const drawsWindowControls = () => desktopAvailable && platform.os === "linux";
 function WindowControl(props: { icon: IconName; label: string; small?: boolean; onPress: () => void; testID: string }) {
   return <BaseButton testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress}

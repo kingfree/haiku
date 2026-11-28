@@ -2,7 +2,12 @@
 pub fn initialize() {
     #[cfg(target_os = "macos")]
     haiku_macos::lifecycle::install_async();
+    #[cfg(target_os = "linux")]
+    gtk_controls::hide_system_window_controls();
 }
+
+#[cfg(target_os = "linux")]
+mod gtk_controls;
 
 #[cfg(target_os = "macos")]
 mod media;
