@@ -6,7 +6,7 @@ import { createAppearance, modes, type AppearanceMode } from "../ui/theme";
 import { SidebarItem, SectionLabel } from "../ui/Navigation";
 import { IconButton } from "../ui/IconButton";
 import { CommandTrigger } from "../ui/SearchField";
-import { SidebarChrome, ShellFrame, ShellSidebar, NavigationBar, NavigationLayoutContext, WindowPanel, WindowControls, drawsWindowControls } from "../ui/Chrome";
+import { SidebarChrome, ShellFrame, ShellSidebar, NavigationBar, NavigationLayoutContext, WindowPanel, WindowControls, drawsWindowControls, roundedWindow } from "../ui/Chrome";
 import { PlaceholderPage } from "../pages/PlaceholderPage";
 import { CollectionPage } from "../pages/CollectionPage";
 import { CollectionsBrowser, PlaylistSidebar } from "../pages/CollectionsBrowser";
@@ -133,7 +133,7 @@ export function AppShell(props: {
   const binding=(id:string,fallback:string)=>appBindings()[id]??fallback;
   effect(() => {
     Core.initialize();
-    win.set({ title: "Haiku", closeOnPress: false, minSize: MIN_WINDOW, titleBar: { style: "hidden", height: token("toolbar-height") } });
+    win.set({ title: "Haiku", closeOnPress: false, minSize: MIN_WINDOW, transparent: roundedWindow(), titleBar: { style: "hidden", height: token("toolbar-height") } });
   });
   // The implicit main window opens at the platform's default size (tiny on GTK): the first time
   // it shows below the comfortable minimum, give it the standard size and center it.
@@ -320,9 +320,10 @@ export function AppShell(props: {
       <SourceChip items={pageSource.current()!.items()} value={pageSource.current()!.value()}
         disabled={navigationBlocked()} onChange={(value)=>pageSource.current()?.select(value)} />
     </If>
-    {/* Hidden title bar without system controls (Linux): the bar ends with our own, 12pt from the edge. */}
+    {/* Hidden title bar without system controls (Linux): our own sit in the window's corner,
+        12pt from its top and right edges, level with the sidebar's first row. */}
     <If when={drawsWindowControls()}>
-      <View class="shrink-0 -mr-3 ml-2"><WindowControls onClose={() => win.hide()} /></View>
+      <View class="shrink-0 self-start mt-3 -mr-3 ml-2"><WindowControls onClose={() => win.hide()} /></View>
     </If>
   </NavigationBar>;
   return <PageSourceContext.Provider value={pageSource}><PageRefreshContext.Provider value={refresh}>

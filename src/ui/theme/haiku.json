@@ -37,6 +37,7 @@
       "navigation-row-gap": "0.25rem",
       "navigation-group-gap": "1.5rem",
       "sidebar-top-gap": "0.5rem",
+      "window-radius": "0.75rem",
       "sidebar-search-gap": "0.75rem",
       "command-entry-min-width": "11rem",
       "compact-control-height": "1.75rem",

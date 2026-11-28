@@ -6,15 +6,21 @@ import { Tooltip } from "./Surfaces";
 
 /** One geometry policy for the main window and the settings surface. */
 export const chromeHeight = () => Math.max(token("toolbar-height"), titleBar().height);
+/** Linux draws the window itself on a transparent surface, so it rounds its own corners
+ * (square while maximized or full screen, where the window meets the screen edges). */
+export const roundedWindow = () => desktopAvailable && platform.os === "linux";
 export function ShellFrame(props: { children?: JSX.Element }) {
-  return <View class="flex-1 flex-row bg-sidebar">{props.children}</View>;
+  const win = currentWindow();
+  const rounded = () => roundedWindow() && (win.state()?.mode ?? "normal") === "normal";
+  return <View class={`flex-1 flex-row bg-sidebar overflow-hidden ${rounded() ? "rounded-(--window-radius)" : ""}`}>{props.children}</View>;
 }
 export function ShellSidebar(props: { children?: JSX.Element; class?: string }) {
   return <View class={`shrink-0 bg-sidebar ${props.class ?? ""}`} style={{ width: token("sidebar-width") }}>{props.children}</View>;
 }
 export function SidebarChrome(props: { children?: JSX.Element }) {
   // Only macOS keeps the traffic lights in the sidebar; elsewhere the sidebar starts at the top.
-  if (platform.os !== "macos") return <View class="shrink-0 h-2" />;
+  // Matches the window controls' 12pt corner inset on the other side of the window.
+  if (platform.os !== "macos") return <View class="shrink-0 h-3" />;
   return <View class="shrink-0 flex-row items-center justify-between pr-2 mb-(--sidebar-top-gap)"
     style={{ height: chromeHeight() }} desktop={{ windowDrag: true }}>
     <View class="shrink-0" style={{ width: titleBar().left }} />
