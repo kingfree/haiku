@@ -426,6 +426,10 @@ pub struct Player {
     client: reqwest::Client,
     /// 播放线程的事件接收端，等 [`Player::events`] 取走转发给 Dart。
     events_rx: Mutex<Option<UnboundedReceiver<player::SessionEvent>>>,
+    /// 当前正在播放曲目的只读音频源句柄（供本地逐字歌词生成复用，绝不二次下载）。
+    active_source: tokio::sync::watch::Sender<Option<player::AudioSourceHandle>>,
+    /// 已预加载下一曲的只读音频源句柄；在 `TrackChanged` 时自动晋升为 `active_source`。
+    next_source: std::sync::Arc<Mutex<Option<player::AudioSourceHandle>>>,
 }
 
 impl Player {
@@ -471,7 +475,17 @@ impl Player {
             handle,
             client,
             events_rx: Mutex::new(Some(ev_rx)),
+            active_source: tokio::sync::watch::channel(None).0,
+            next_source: std::sync::Arc::new(Mutex::new(None)),
         })
+    }
+
+    pub fn active_source(&self) -> Option<player::AudioSourceHandle> {
+        self.active_source.borrow().clone()
+    }
+
+    pub fn subscribe_source(&self) -> tokio::sync::watch::Receiver<Option<player::AudioSourceHandle>> {
+        self.active_source.subscribe()
     }
 
     /// 订阅播放事件流（位置 / 结束 / 错误）。Dart 侧得到 `Stream<PlaybackEvent>`。
@@ -481,6 +495,8 @@ impl Player {
             return;
         };
         let poll = self.handle.clone();
+        let active_source = self.active_source.clone();
+        let next_source = self.next_source.clone();
         self.rt.spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(200));
             // 位置去重：暂停/空闲时 position 不变，不再推事件——否则 Dart 侧全程 5Hz
@@ -548,6 +564,8 @@ impl Player {
                             let _ = sink.add(PlaybackEvent::finished());
                         }
                         Some(PlayerEvent::TrackChanged(key)) => {
+                            let promoted = next_source.lock().unwrap().take();
+                            active_source.send_replace(promoted);
                             let _ = sink.add(PlaybackEvent::track_changed(key));
                         }
                         Some(PlayerEvent::Error(failure)) => {
@@ -615,6 +633,9 @@ impl Player {
         }
         let duration = stream.duration_secs;
         stream.generation = generation;
+        let source = stream.source_handle();
+        *self.next_source.lock().unwrap() = None;
+        self.active_source.send_replace(Some(source));
         self.handle.play(stream);
         Ok(duration)
     }
@@ -655,6 +676,9 @@ impl Player {
         }
         let duration = stream.duration_secs;
         stream.generation = generation;
+        let source = stream.source_handle();
+        *self.next_source.lock().unwrap() = None;
+        self.active_source.send_replace(Some(source));
         self.handle.play(stream);
         Ok(duration)
     }
@@ -692,6 +716,8 @@ impl Player {
         }
         let duration = stream.duration_secs;
         stream.generation = generation;
+        let source = stream.source_handle();
+        *self.next_source.lock().unwrap() = Some(source);
         self.handle.prepare_next(stream);
         Ok(duration)
     }
@@ -722,6 +748,8 @@ impl Player {
         }
         let duration = stream.duration_secs;
         stream.generation = generation;
+        let source = stream.source_handle();
+        *self.next_source.lock().unwrap() = Some(source);
         self.handle.prepare_next(stream);
         Ok(duration)
     }
@@ -730,11 +758,17 @@ impl Player {
         let _request_guard = self.request_lock.lock().unwrap();
         self.prepare_epoch.fetch_add(1, Ordering::AcqRel);
         media_cache::set_next_pinned(None);
+        *self.next_source.lock().unwrap() = None;
         self.handle.clear_next();
     }
 
     pub fn skip_to_next(&self) -> bool {
-        self.handle.skip_to_next()
+        let ok = self.handle.skip_to_next();
+        if ok {
+            let promoted = self.next_source.lock().unwrap().take();
+            self.active_source.send_replace(promoted);
+        }
+        ok
     }
 
     pub fn pause(&self) {
@@ -748,6 +782,8 @@ impl Player {
         self.request_epoch.fetch_add(1, Ordering::AcqRel);
         self.prepare_epoch.fetch_add(1, Ordering::AcqRel);
         media_cache::set_pinned(None, None);
+        *self.next_source.lock().unwrap() = None;
+        self.active_source.send_replace(None);
         self.handle.stop();
     }
     /// 跳转到 `secs` 秒处。

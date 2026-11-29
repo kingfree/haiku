@@ -26,6 +26,7 @@ export interface SettingsSnapshot {
   mediaCacheEnabled: boolean; mediaCacheMaxBytes: number;
   lyricsAutoSearch: boolean; lyricsProviderOrder: string[]; lyricsProvidersDisabled: string[];
   lyricsCustomProviders: CustomLyricsProvider[];
+  aiLyricsEnabled: boolean; aiLyricsSeparateVocals: boolean; aiLyricsLanguage: string;
   scrapersDisabled?: string[]; scraperOrder?: string[]; scrapeUseMusicPlugins?: boolean;
   scrapeMode?: "missing" | "replace";
   developerMode?: boolean;
@@ -36,6 +37,11 @@ export interface CustomLyricsProvider {
   id: string; name: string; urlTemplate: string; responseType: string;
   jsonPath: string; headers: Record<string, string>;
 }
+export type AsrModelStatus =
+  | { status: "notDownloaded"; downloadBytes: number }
+  | { status: "downloading"; downloadedBytes: number; totalBytes: number; stage: string }
+  | { status: "ready"; sizeBytes: number }
+  | { status: "failed"; message: string };
 export function withLyricsDefaults(settings: SettingsSnapshot): SettingsSnapshot {
   return {
     ...settings,
@@ -43,6 +49,9 @@ export function withLyricsDefaults(settings: SettingsSnapshot): SettingsSnapshot
     lyricsProviderOrder: settings.lyricsProviderOrder ?? [],
     lyricsProvidersDisabled: settings.lyricsProvidersDisabled ?? ["lyricsplus"],
     lyricsCustomProviders: settings.lyricsCustomProviders ?? [],
+    aiLyricsEnabled: settings.aiLyricsEnabled ?? false,
+    aiLyricsSeparateVocals: settings.aiLyricsSeparateVocals ?? true,
+    aiLyricsLanguage: settings.aiLyricsLanguage ?? "auto",
   };
 }
 export function lyricsProviders(settings: SettingsSnapshot) {

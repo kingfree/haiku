@@ -80,6 +80,8 @@ impl Core {
 /// Engine-thread adapter; its position/buffer signals are for Rust components only.
 pub struct CoreBridge {
     pub(crate) lyrics: Arc<haiku_lyrics::service::Service>,
+    pub(crate) asr: Arc<haiku_asr::AsrService>,
+    pub(crate) audio: Arc<RealAudio>,
     pub(crate) source_host: Arc<haiku_plugins::Host>,
     pub(crate) artwork_root: std::path::PathBuf,
     pub(crate) controller: Controller,
@@ -102,6 +104,7 @@ impl CoreBridge {
     pub(crate) fn isolated(&self)->bool {self._root._temporary.is_some()}
     fn new(
         controller: Controller,
+        audio: Arc<RealAudio>,
         listeners: Listeners,
         settings: haiku_store::settings::Settings,
         collections: haiku_store::collections::Collections,
@@ -181,11 +184,17 @@ impl CoreBridge {
             exit_store.flush()
         });
         crate::platform::install_exit_hook();
+        let asr_http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .build()
+            .unwrap_or_default();
         Rc::new(Self {
             lyrics: Arc::new(haiku_lyrics::service::Service::new(
                 root.path.join("lyrics"),
                 Default::default(),
             )),
+            asr: haiku_asr::AsrService::new(root.path.join("models/asr"), asr_http),
+            audio,
             source_host,
             artwork_root: root.path.join("artwork"),
             _root: root,
@@ -261,7 +270,7 @@ impl Core {
             });
         global::<Option<DataRoot>>().set(Some(selected.clone()));
         let root = selected.path.clone();
-        let (controller, library, settings, plugins, collections, history, stats, logs, downloads) =
+        let (controller, audio, library, settings, plugins, collections, history, stats, logs, downloads) =
             background(async move {
                 std::fs::create_dir_all(&root)
                     .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
@@ -281,7 +290,7 @@ impl Core {
                 let downloads = crate::download_service::Service::open(&root, plugins.clone(), settings.clone())
                     .map_err(|e| Error::new(ErrorCode::Io, e))?;
                 let controller = Controller::start(
-                    audio,
+                    audio.clone(),
                     Arc::new(crate::sources::SourceResolver(plugins.clone())),
                     Arc::new(SystemClock::default()),
                     events,
@@ -359,6 +368,7 @@ impl Core {
                 });
                 Ok::<_, Error>((
                     controller,
+                    audio,
                     library,
                     settings,
                     plugins,
@@ -380,6 +390,7 @@ impl Core {
         let listeners = Listeners::default();
         let bridge = CoreBridge::new(
             controller,
+            audio,
             listeners.clone(),
             settings.get(),
             collections,
@@ -436,7 +447,7 @@ impl Core {
         let activity = crate::activity::ActivityService::new(bridge.clone());
         let lyrics = bridge
             .owner
-            .run(|| crate::lyrics::LyricsService::new(bridge.clone()));
+            .run(|| crate::lyrics::LyricsService::new(bridge.clone(), settings.clone()));
         let plugin_logs = bridge.logs.clone();
         let plugins = crate::plugins::PluginService::new(
             plugins, plugin_logs, bridge.collections.clone(), bridge._root.path.join("cache/home"),

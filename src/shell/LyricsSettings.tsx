@@ -1,4 +1,4 @@
-import { platform, signal, Text, token, View } from "nsh";
+import { cleanup, effect, platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 import { DesktopLyricsSettings } from "./DesktopLyricsSettings";
 import { Button } from "../ui/Button";
@@ -12,7 +12,25 @@ import {
   SettingSwitch,
   SettingSwitchRow,
 } from "../ui/SettingsControls";
-import { lyricsProviders, type createSettings, type CustomLyricsProvider } from "../state/settings";
+import {
+  lyricsProviders,
+  type AsrModelStatus,
+  type createSettings,
+  type CustomLyricsProvider,
+} from "../state/settings";
+
+const aiLanguages = [
+  { value: "auto", title: "自动检测（中/英/日/韩/粤）" },
+  { value: "zh", title: "中文" },
+  { value: "en", title: "英语" },
+  { value: "ja", title: "日语" },
+  { value: "ko", title: "韩语" },
+  { value: "yue", title: "粤语" },
+];
+
+function formatMiB(bytes: number) {
+  return `${(bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
+}
 
 /** Mid-lightness accents that read on both light and dark menu bars. */
 const menubarHighlights = [
@@ -32,6 +50,52 @@ export function LyricsSettings(props: { settings: ReturnType<typeof createSettin
   const providers = () => lyricsProviders(settings());
   const editing = signal(false), id = signal(""), name = signal(""), url = signal("");
   const response = signal("text"), path = signal(""), headers = signal("{}"), error = signal("");
+  const asrModel = signal<AsrModelStatus | null>(null);
+  const asrBusy = signal(false);
+  const asrError = signal("");
+  let stopAsr: (() => void) | undefined;
+  cleanup(() => stopAsr?.());
+  effect(() => {
+    const core = props.settings.core();
+    if (!core || stopAsr) return;
+    asrModel.set(core.lyrics.asrModelStatus() as AsrModelStatus);
+    stopAsr = core.lyrics.onAsrModelChange(s => asrModel.set(s as AsrModelStatus));
+  });
+  async function downloadModels() {
+    const core = props.settings.core();
+    if (!core || asrBusy()) return;
+    asrBusy.set(true); asrError.set("");
+    try { await core.lyrics.downloadAsrModels(); }
+    catch (e) { asrError.set(String(e)); }
+    finally { asrBusy.set(false); }
+  }
+  function cancelDownload() {
+    props.settings.core()?.lyrics.cancelAsrModelDownload();
+  }
+  async function deleteModels() {
+    const core = props.settings.core();
+    if (!core || asrBusy()) return;
+    asrBusy.set(true); asrError.set("");
+    try { await core.lyrics.deleteAsrModels(); }
+    catch (e) { asrError.set(String(e)); }
+    finally { asrBusy.set(false); }
+  }
+  const modelReady = () => asrModel()?.status === "ready";
+  const modelDescription = () => {
+    const m = asrModel();
+    if (!m) return "正在检查本地模型状态…";
+    if (m.status === "notDownloaded") {
+      return `按需下载约 ${formatMiB(m.downloadBytes)}（SenseVoice 多语种识别 + Spleeter 人声分离），下载后自动开启。`;
+    }
+    if (m.status === "downloading") {
+      const pct = m.totalBytes > 0 ? Math.min(100, Math.round((m.downloadedBytes / m.totalBytes) * 100)) : 0;
+      return `${m.stage} · ${pct}%（${formatMiB(m.downloadedBytes)} / ${formatMiB(m.totalBytes)}）`;
+    }
+    if (m.status === "ready") {
+      return `已就绪 · 本地占用 ${formatMiB(m.sizeBytes)}（完全离线运行，空闲自动释放内存）`;
+    }
+    return `下载失败：${m.message}`;
+  };
   const custom = (key: string) => settings().lyricsCustomProviders.find(p => p.id === key);
   function edit(provider?: CustomLyricsProvider) {
     id.set(provider?.id ?? ""); name.set(provider?.name ?? "");
@@ -138,5 +202,41 @@ export function LyricsSettings(props: { settings: ReturnType<typeof createSettin
         </SettingCardBlock>
       </SettingSection>
     </If>
+    <SettingSection title="本地歌词生成">
+      <SettingSwitchRow label="无歌词时自动生成逐字歌词"
+        description="仅在本地、来源插件与远端均未找到同步歌词时触发，直接复用当前音频流离线识别。"
+        disabled={!modelReady()}
+        checked={modelReady() && settings().aiLyricsEnabled}
+        onChange={aiLyricsEnabled => void props.settings.update({ aiLyricsEnabled })} />
+      <SettingRow divider title="离线识别模型" description={modelDescription()}>
+        <If when={asrModel()?.status === "notDownloaded"}>
+          <Button label="下载模型" variant="primary" size="sm" loading={asrBusy()}
+            onPress={() => void downloadModels()} />
+        </If>
+        <If when={asrModel()?.status === "downloading"}>
+          <Button label="取消" size="sm" onPress={cancelDownload} />
+        </If>
+        <If when={asrModel()?.status === "failed"}>
+          <Button label="重试" variant="primary" size="sm" loading={asrBusy()}
+            onPress={() => void downloadModels()} />
+        </If>
+        <If when={asrModel()?.status === "ready"}>
+          <Button label="删除模型" variant="destructive" size="sm" loading={asrBusy()}
+            onPress={() => void deleteModels()} />
+        </If>
+      </SettingRow>
+      <If when={!!asrError()}>
+        <SettingCardBlock divider>
+          <Text class="text-sm text-destructive">{asrError()}</Text>
+        </SettingCardBlock>
+      </If>
+      <SettingSelectRow divider label="优先识别语言" value={settings().aiLyricsLanguage}
+        items={aiLanguages}
+        onChange={aiLyricsLanguage => void props.settings.update({ aiLyricsLanguage })} />
+      <SettingSwitchRow divider label="分离伴奏人声"
+        description="显著提升副歌与重编曲识别率；关闭可进一步降低耗时与内存占用。"
+        checked={settings().aiLyricsSeparateVocals}
+        onChange={aiLyricsSeparateVocals => void props.settings.update({ aiLyricsSeparateVocals })} />
+    </SettingSection>
   </View>;
 }

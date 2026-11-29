@@ -155,6 +155,7 @@ pub struct RealAudio {
     settings: Mutex<Settings>,
     loudness: Arc<Mutex<LoudnessCache>>,
     current: Mutex<Option<Track>>,
+    audio_source: tokio::sync::watch::Sender<Option<haiku_audio::player::AudioSourceHandle>>,
 }
 impl RealAudio {
     pub fn new() -> (Arc<Self>, mpsc::UnboundedReceiver<AudioEvent>) {
@@ -166,9 +167,18 @@ impl RealAudio {
                 settings: Mutex::new(Settings::default()),
                 loudness: Arc::new(Mutex::new(LoudnessCache::new(None))),
                 current: Mutex::new(None),
+                audio_source: tokio::sync::watch::channel(None).0,
             }),
             rx,
         )
+    }
+    pub fn active_audio_source(&self) -> Option<haiku_audio::player::AudioSourceHandle> {
+        self.audio_source.borrow().clone()
+    }
+    pub fn subscribe_audio_source(
+        &self,
+    ) -> tokio::sync::watch::Receiver<Option<haiku_audio::player::AudioSourceHandle>> {
+        self.audio_source.subscribe()
     }
     pub fn configured(
         root: &std::path::Path,
@@ -200,6 +210,8 @@ impl RealAudio {
         player.set_audio_effects(effects(&self.settings.lock().unwrap()));
         let events = self.events.clone();
         let loudness_cache = self.loudness.clone();
+        let source_tx = self.audio_source.clone();
+        let source_player = player.clone();
         std::thread::Builder::new()
             .name("haiku-audio-events".into())
             .spawn(move || {
@@ -218,6 +230,9 @@ impl RealAudio {
                             eprintln!("Loudness cache: {error}");
                         }
                         continue;
+                    }
+                    if matches!(event.data.kind, PlaybackEventKind::TrackChanged) {
+                        source_tx.send_replace(source_player.active_source());
                     }
                     let kind = match event.data.kind {
                         PlaybackEventKind::Finished => AudioEventKind::Finished,
@@ -336,14 +351,17 @@ impl AudioBackend for RealAudio {
                 }
             }
             .map_err(audio_error)?;
+            if !prepare {
+                self.audio_source.send_replace(player.active_source());
+            }
             self.report_duration(generation, duration);
             Ok(())
         })
     }
     fn open(&self, path: PathBuf, generation: u64) -> BoxFuture<'_, Result<(), Error>> {
         Box::pin(async move {
-            let duration = self
-                .player()?
+            let player = self.player()?;
+            let duration = player
                 .play_local(
                     path.to_string_lossy().into(),
                     None,
@@ -358,6 +376,7 @@ impl AudioBackend for RealAudio {
                 )
                 .await
                 .map_err(audio_error)?;
+            self.audio_source.send_replace(player.active_source());
             self.report_duration(generation, duration);
             Ok(())
         })
@@ -401,10 +420,12 @@ impl AudioBackend for RealAudio {
                     .map_err(audio_error)?
             } else {
                 *self.current.lock().unwrap() = Some(track);
-                player
+                let dur = player
                     .play_local(path.to_string_lossy().into(), None, options, generation)
                     .await
-                    .map_err(audio_error)?
+                    .map_err(audio_error)?;
+                self.audio_source.send_replace(player.active_source());
+                dur
             };
             self.report_duration(generation, duration);
             Ok(())
@@ -439,6 +460,7 @@ impl AudioBackend for RealAudio {
         self.with_player(Player::resume);
     }
     fn stop(&self) {
+        self.audio_source.send_replace(None);
         self.with_player(Player::stop);
     }
     fn seek(&self, seconds: f64) {

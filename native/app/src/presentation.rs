@@ -31,6 +31,8 @@ pub(crate) struct Presentation {
     pub lyrics: Signal<Arc<Lyrics>>,
     /// The lyric service is resolving the current track.
     pub lyrics_loading: Signal<bool>,
+    /// Local streaming AI lyrics generation state (`None` when idle or completed).
+    pub lyrics_ai_state: Signal<Option<haiku_lyrics::service::AiLyricsState>>,
     pub line: Signal<Option<usize>>,
     pub open: Signal<bool>,
     cover_theme: RefCell<Option<CoverTheme>>,
@@ -102,6 +104,7 @@ pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
             artwork_path: signal(None),
             lyrics: signal(Arc::new(Lyrics::default())),
             lyrics_loading: signal(false),
+            lyrics_ai_state: signal(None),
             line: signal(None),
             open: signal(false),
             cover_theme: RefCell::new(None),
@@ -151,10 +154,14 @@ pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
             },
             p.bridge.lyrics.clone(),
             Arc::new(crate::lyrics::Sources(p.bridge.source_host.clone())),
+            p.bridge.asr.clone(),
+            p.bridge.audio.clone(),
+            p.bridge.logs.clone(),
             move || {
                 if let Some(p) = reset.upgrade() {
                     p.lyrics.set(Arc::new(Lyrics::default()));
                     p.lyrics_loading.set(p.bridge.lyrics.snapshot().loading);
+                    p.lyrics_ai_state.set(None);
                     p.line.set(None);
                 }
             },
@@ -166,6 +173,7 @@ pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
                 let Some(p) = weak.upgrade() else { return };
                 let state = lyric_events.borrow_and_update().clone();
                 p.lyrics_loading.set(state.loading);
+                p.lyrics_ai_state.set(state.ai_state);
                 p.lyrics.set(Arc::new(state.lyrics.unwrap_or_default()));
             }
         });
@@ -437,10 +445,16 @@ impl Presentation {
 
 // Effect-owned tasks are canceled before an effect reruns. Compare request inputs in a
 // memo so pause/progress or unrelated settings cannot cancel a pending local lyric read.
+//
+// TODO(Phase 2): Hook into `haiku-playback::Controller`'s `PrepareNext` preload event to
+// pre-generate the next track's word-level lyrics at lowest priority while the worker is idle.
 fn bind_lyrics(
     inputs: impl Fn() -> Option<(Option<Track>, u64, haiku_lyrics::service::Options)> + 'static,
     service: Arc<haiku_lyrics::service::Service>,
     origin: Arc<dyn haiku_lyrics::service::Origin>,
+    asr: Arc<haiku_asr::AsrService>,
+    audio: Arc<haiku_playback::RealAudio>,
+    logs: haiku_store::logs::Logs,
     reset: impl Fn() + 'static,
 ) {
     let request = computed(move || {
@@ -449,7 +463,7 @@ fn bind_lyrics(
         })
     });
     effect(move || {
-        let Some((track, _, options)) = request.get() else {
+        let Some((track, playback_generation, options)) = request.get() else {
             return;
         };
         let generation = service.clear(track.clone());
@@ -457,12 +471,33 @@ fn bind_lyrics(
         if let Some(track) = track {
             let service = service.clone();
             let origin = origin.clone();
-            let options = serde_json::from_value(options).unwrap();
+            let asr = asr.clone();
+            let audio = audio.clone();
+            let logs = logs.clone();
+            let options: haiku_lyrics::service::Options = serde_json::from_value(options).unwrap();
             spawn(async move {
                 let _ = background(async move {
                     service
-                        .load_generation(track, options, origin, generation)
+                        .load_generation(track.clone(), options.clone(), origin, generation)
                         .await;
+                    let snap = service.snapshot();
+                    let needs_ai = snap.generation == generation
+                        && snap.lyrics.as_ref().is_none_or(|l| !l.synced)
+                        && options.ai_lyrics_enabled
+                        && asr.is_ready();
+                    if needs_ai {
+                        crate::lyrics::run_ai_lyrics(
+                            service,
+                            asr,
+                            audio,
+                            logs,
+                            track,
+                            playback_generation,
+                            generation,
+                            options,
+                        )
+                        .await;
+                    }
                 })
                 .await;
             });

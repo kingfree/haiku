@@ -265,6 +265,7 @@ fn karaoke_line(p: Rc<Presentation>, at: Position) -> impl IntoElement {
 pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
     let lyrics = p.lyrics;
     let loading = p.lyrics_loading;
+    let ai_state = p.lyrics_ai_state;
     let current = p.line;
     let state = p.bridge.state;
     let clock = lyric_clock(
@@ -291,11 +292,23 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
     effect(move || {
         current.get();
         let content = lyrics.get();
-        if !Arc::ptr_eq(&previous_lyrics.get(), &content) {
+        let prev = previous_lyrics.get();
+        if !Arc::ptr_eq(&prev, &content) {
+            let append_only = prev.synced
+                && content.synced
+                && !prev.lines.is_empty()
+                && content.lines.len() >= prev.lines.len()
+                && prev
+                    .lines
+                    .iter()
+                    .zip(content.lines.iter())
+                    .all(|(a, b)| a.at == b.at && a.text == b.text);
             previous_lyrics.replace(content);
-            scroll.cancel();
-            pending_seek.replace(None);
-            last_follow.replace(None);
+            if !append_only {
+                scroll.cancel();
+                pending_seek.replace(None);
+                last_follow.replace(None);
+            }
         }
         if pending_seek.get().is_none() && !dragging.get() && now() >= scrolling_until.get() {
             if let Some(at) = current.get_untracked() {
@@ -313,12 +326,13 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
         last_follow.replace(None);
     };
     let controller = p.bridge.controller.clone();
+    let p_list = p.clone();
     view().relative().flex_1().min_h_0()
         .child(virtual_list(
             move ||lyrics.with(|l| l.lines.len()),
             move |at| {
                 let c = controller.clone();
-                let p = p.clone();
+                let p = p_list.clone();
                 let row = scroll.row(at);
                 view().element_ref(&row).child(button()
                     .accessibility_label(move ||Some(line(lyrics,at).map(|l|l.text).unwrap_or_default().into()))
@@ -401,9 +415,161 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
                     browse();
                 }
             })
-            .empty(view()
-                .child(when(move || loading.get(), lyrics_skeleton))
-                .child(when(move || !loading.get(), || text("暂无本地歌词").text_sm().p_6().text_color(move ||theme().color("now-playing-muted").unwrap())))))
+            .empty({
+                let p_empty = p.clone();
+                let trigger_generate = move || {
+                    let bridge = p_empty.bridge.clone();
+                    let service = bridge.lyrics.clone();
+                    let asr = bridge.asr.clone();
+                    let audio = bridge.audio.clone();
+                    let logs = bridge.logs.clone();
+                    let o = crate::lyrics::options(&bridge);
+                    let playback_gen = bridge.state.with_untracked(|st| st.generation);
+                    let snap = service.snapshot();
+                    let Some(track) = snap.track else {
+                        return;
+                    };
+                    let generation = snap.generation;
+                    spawn(async move {
+                        let _ = background(async move {
+                            crate::lyrics::run_ai_lyrics(
+                                service,
+                                asr,
+                                audio,
+                                logs,
+                                track,
+                                playback_gen,
+                                generation,
+                                o,
+                            )
+                            .await;
+                        })
+                        .await;
+                    });
+                };
+                let p_ready = p.clone();
+                view()
+                    .child(when(
+                        move || {
+                            loading.get()
+                                || matches!(
+                                    ai_state.get(),
+                                    Some(
+                                        haiku_lyrics::service::AiLyricsState::Preparing
+                                            | haiku_lyrics::service::AiLyricsState::Generating { .. }
+                                    )
+                                )
+                        },
+                        move || {
+                            view()
+                                .flex_col()
+                                .gap_2()
+                                .child(lyrics_skeleton())
+                                .child(when(
+                                    move || ai_state.get().is_some(),
+                                    || {
+                                        text("正在从音频流生成逐字歌词…")
+                                            .text_sm()
+                                            .px_3()
+                                            .text_color(move || {
+                                                theme().color("now-playing-muted").unwrap()
+                                            })
+                                    },
+                                ))
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            !loading.get()
+                                && !matches!(
+                                    ai_state.get(),
+                                    Some(
+                                        haiku_lyrics::service::AiLyricsState::Preparing
+                                            | haiku_lyrics::service::AiLyricsState::Generating { .. }
+                                    )
+                                )
+                        },
+                        move || {
+                            let p_btn = p_ready.clone();
+                            let on_gen = trigger_generate.clone();
+                            let on_retry = trigger_generate.clone();
+                            view()
+                                .flex_col()
+                                .items_start()
+                                .gap_3()
+                                .p_6()
+                                .child(
+                                    text(move || match ai_state.get() {
+                                        Some(haiku_lyrics::service::AiLyricsState::Failed {
+                                            message,
+                                        }) => format!("本地生成失败：{message}"),
+                                        _ => "暂无歌词".into(),
+                                    })
+                                    .text_sm()
+                                    .text_color(move || {
+                                        theme().color("now-playing-muted").unwrap()
+                                    }),
+                                )
+                                .child(when(
+                                    move || {
+                                        p_btn.bridge.asr.is_ready() && p_btn.track.get().is_some()
+                                    },
+                                    move || {
+                                        let on_gen = on_gen.clone();
+                                        let on_retry = on_retry.clone();
+                                        button()
+                                            .accessibility_label("本地生成逐字歌词")
+                                            .px_3()
+                                            .py(px(6.))
+                                            .app_class("rounded-(--radius-inset) border border-border bg-card active:opacity-80 focus-visible:outline-2 focus-visible:outline-lyric-active")
+                                            .on_press(move || {
+                                                if matches!(
+                                                    ai_state.get_untracked(),
+                                                    Some(haiku_lyrics::service::AiLyricsState::Failed { .. })
+                                                ) {
+                                                    on_retry();
+                                                } else {
+                                                    on_gen();
+                                                }
+                                            })
+                                            .child(
+                                                text(move || match ai_state.get() {
+                                                    Some(
+                                                        haiku_lyrics::service::AiLyricsState::Failed {
+                                                            ..
+                                                        },
+                                                    ) => "重试生成逐字歌词",
+                                                    _ => "本地生成逐字歌词",
+                                                })
+                                                .text_xs()
+                                                .text_color(move || {
+                                                    theme().color("now-playing-foreground").unwrap()
+                                                }),
+                                            )
+                                    },
+                                ))
+                        },
+                    ))
+            }))
+        .child(when(
+            move || {
+                !lyrics.with(|l| l.lines.is_empty())
+                    && matches!(
+                        ai_state.get(),
+                        Some(haiku_lyrics::service::AiLyricsState::Generating { .. })
+                    )
+            },
+            || {
+                view()
+                    .px_3()
+                    .py_2()
+                    .child(
+                        text("正在生成后续歌词…")
+                            .text_xs()
+                            .text_color(move || theme().color("now-playing-muted").unwrap()),
+                    )
+            },
+        ))
 }
 
 /// Placeholder rows matching the lyric row geometry while lyrics resolve.

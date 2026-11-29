@@ -94,6 +94,73 @@ pub struct DecodedStream {
     guard: StreamGuard,
     /// 本曲的响度均衡状态：解码线程写测量、`RingSource` 读增益（见 [`crate::loudness`]）。
     loudness: Arc<TrackLoudness>,
+    /// 本地完整文件路径（仅 [`open_local`] 时有值，用于只读音频源复用）。
+    local_path: Option<std::path::PathBuf>,
+}
+
+/// 供后台只读分析任务（如本地逐字歌词生成）共享的音频源句柄。
+///
+/// 绝不触发额外网络 Range 请求，也不干扰主播放解码游标。
+#[derive(Clone)]
+pub enum AudioSourceHandle {
+    LocalFile {
+        path: std::path::PathBuf,
+        generation: u64,
+    },
+    SharedStream {
+        tap: SharedStreamTap,
+        generation: u64,
+    },
+}
+
+impl AudioSourceHandle {
+    pub fn generation(&self) -> u64 {
+        match self {
+            Self::LocalFile { generation, .. } | Self::SharedStream { generation, .. } => {
+                *generation
+            }
+        }
+    }
+
+    pub fn open_media_source(
+        &self,
+        cancel: Arc<AtomicBool>,
+    ) -> io::Result<Box<dyn MediaSource>> {
+        match self {
+            Self::LocalFile { path, .. } => Ok(Box::new(File::open(path)?)),
+            Self::SharedStream { tap, .. } => Ok(tap.open_media_source(cancel)),
+        }
+    }
+}
+
+/// [`SharedStream`] 的只读、被动视图（不会发起 Range 请求，也不影响主播放取消状态）。
+#[derive(Clone)]
+pub struct SharedStreamTap(Arc<SharedStream>);
+
+impl SharedStreamTap {
+    pub fn open_media_source(&self, cancel: Arc<AtomicBool>) -> Box<dyn MediaSource> {
+        Box::new(PassiveStreamMediaSource {
+            shared: self.0.clone(),
+            pos: 0,
+            cancel,
+        })
+    }
+}
+
+impl DecodedStream {
+    pub fn source_handle(&self) -> AudioSourceHandle {
+        if let Some(path) = &self.local_path {
+            AudioSourceHandle::LocalFile {
+                path: path.clone(),
+                generation: self.generation,
+            }
+        } else {
+            AudioSourceHandle::SharedStream {
+                tap: SharedStreamTap(self.shared.clone()),
+                generation: self.generation,
+            }
+        }
+    }
 }
 
 /// 主循环 -> 播放线程。
@@ -817,6 +884,7 @@ fn run(
                     ring,
                     guard,
                     loudness,
+                    local_path: _,
                 } = stream;
                 if let Ok(mut slot) = current_loudness.lock() {
                     *slot = Some(loudness.clone());
@@ -890,6 +958,7 @@ fn run(
                     ring,
                     guard,
                     loudness,
+                    local_path: _,
                 } = stream;
                 ring.set_paused(paused);
                 let track = CurrentTrack {
@@ -1701,6 +1770,62 @@ impl SharedStream {
         g.total_len.unwrap_or(g.prefix_len)
     }
 
+    /// 被动只读版本：仅读取已落盘前缀与已有 `extra` 块，绝不发起 Range 请求；
+    /// 同时响应调用方独立的 `local_cancel`，避免分析任务取消时卡在慢速下载上。
+    fn read_at_passive(
+        &self,
+        pos: u64,
+        buf: &mut [u8],
+        local_cancel: &AtomicBool,
+    ) -> io::Result<usize> {
+        let mut g = self.inner.lock().unwrap();
+        loop {
+            if g.cancel || local_cancel.load(Ordering::Acquire) {
+                return Ok(0);
+            }
+            if pos < g.prefix_len {
+                let n = (buf.len() as u64).min(g.prefix_len - pos) as usize;
+                read_prefix_at(&g.prefix_file, pos, &mut buf[..n])?;
+                return Ok(n);
+            }
+            if let Some((&start, seg)) = g.extra.range(..=pos).next_back() {
+                let end = start + seg.len() as u64;
+                if pos >= start && pos < end {
+                    let off = (pos - start) as usize;
+                    let n = buf.len().min(seg.len() - off);
+                    buf[..n].copy_from_slice(&seg[off..off + n]);
+                    return Ok(n);
+                }
+            }
+            if g.done {
+                if let Some(e) = &g.err {
+                    return Err(io::Error::new(io::ErrorKind::Other, e.clone()));
+                }
+                return Ok(0);
+            }
+            let (guard, _) = self
+                .cv
+                .wait_timeout(g, Duration::from_millis(200))
+                .unwrap();
+            g = guard;
+        }
+    }
+
+    fn wait_total_len_passive(&self, local_cancel: &AtomicBool) -> u64 {
+        let mut g = self.inner.lock().unwrap();
+        if let Some(total) = g.total_len {
+            return total;
+        }
+        while !g.done && !g.cancel && !local_cancel.load(Ordering::Acquire) {
+            let (guard, _) = self
+                .cv
+                .wait_timeout(g, Duration::from_millis(200))
+                .unwrap();
+            g = guard;
+        }
+        g.total_len.unwrap_or(g.prefix_len)
+    }
+
     fn error(&self) -> Option<String> {
         self.inner.lock().unwrap().err.clone()
     }
@@ -1762,6 +1887,52 @@ impl MediaSource for StreamMediaSource {
             self.shared
                 .known_total_len()
                 .unwrap_or_else(|| self.shared.wait_total_len()),
+        )
+    }
+}
+
+/// 供只读分析任务使用的被动 `MediaSource`：仅消费主播放已落盘前缀/尾部 `extra`，绝不发 Range。
+struct PassiveStreamMediaSource {
+    shared: Arc<SharedStream>,
+    pos: u64,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Read for PassiveStreamMediaSource {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.shared.read_at_passive(self.pos, buf, &self.cancel)?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for PassiveStreamMediaSource {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        let new = match pos {
+            SeekFrom::Start(p) => p,
+            SeekFrom::Current(d) => (self.pos as i64 + d).max(0) as u64,
+            SeekFrom::End(d) => {
+                let total = self
+                    .shared
+                    .known_total_len()
+                    .unwrap_or_else(|| self.shared.wait_total_len_passive(&self.cancel));
+                (total as i64 + d).max(0) as u64
+            }
+        };
+        self.pos = new;
+        Ok(new)
+    }
+}
+
+impl MediaSource for PassiveStreamMediaSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(
+            self.shared
+                .known_total_len()
+                .unwrap_or_else(|| self.shared.wait_total_len_passive(&self.cancel)),
         )
     }
 }
@@ -2317,6 +2488,7 @@ pub async fn open_stream(
         shared,
         ring,
         loudness,
+        local_path: None,
     })
 }
 
@@ -2371,6 +2543,7 @@ pub async fn open_local(
         shared,
         ring,
         loudness,
+        local_path: Some(path_buf),
     })
 }
 

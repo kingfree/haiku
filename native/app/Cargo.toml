@@ -16,6 +16,7 @@ nsh-core = "0.7.2"
 nsh-base = "0.7.2"
 haiku-model.workspace = true
 haiku-audio.workspace = true
+haiku-asr.workspace = true
 haiku-store.workspace = true
 haiku-library.workspace = true
 haiku-lyrics.workspace = true

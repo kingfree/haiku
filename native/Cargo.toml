@@ -1,5 +1,5 @@
 [workspace]
-members = ["app", "crates/*", "tools/haiku-plugin"]
+members = ["app", "crates/*", "tools/haiku-plugin", "tools/haiku-asr-worker"]
 resolver = "3"
 
 [workspace.dependencies]
@@ -79,3 +79,4 @@ haiku-library = { path = "crates/haiku-library" }
 haiku-lyrics = { path = "crates/haiku-lyrics" }
 haiku-store = { path = "crates/haiku-store" }
 haiku-audio = { path = "crates/haiku-audio" }
+haiku-asr = { path = "crates/haiku-asr" }

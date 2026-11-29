@@ -24,6 +24,9 @@ pub struct Options {
     pub lyrics_provider_order: Vec<String>,
     pub lyrics_providers_disabled: Vec<String>,
     pub lyrics_custom_providers: Vec<providers::Custom>,
+    pub ai_lyrics_enabled: bool,
+    pub ai_lyrics_separate_vocals: bool,
+    pub ai_lyrics_language: String,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -33,8 +36,25 @@ impl Default for Options {
             lyrics_provider_order: vec![],
             lyrics_providers_disabled: vec!["lyricsplus".into()],
             lyrics_custom_providers: vec![],
+            ai_lyrics_enabled: false,
+            ai_lyrics_separate_vocals: true,
+            ai_lyrics_language: "auto".into(),
         }
     }
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum AiLyricsState {
+    Preparing,
+    Generating {
+        #[serde(rename = "coveredSecs")]
+        covered_secs: f64,
+        #[serde(rename = "totalSecs")]
+        total_secs: Option<f64>,
+    },
+    Failed {
+        message: String,
+    },
 }
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +66,8 @@ pub struct Snapshot {
     pub lyrics: Option<crate::Lyrics>,
     pub error: Option<String>,
     pub source_errors: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_state: Option<AiLyricsState>,
 }
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -276,7 +298,128 @@ impl Service {
             },
             lyrics,
             source_errors: errors,
+            ai_state: None,
         });
+    }
+
+    pub fn current_generation(&self) -> u64 {
+        *self.gate.lock().unwrap()
+    }
+
+    pub fn subscribe_cancel(&self) -> watch::Receiver<u64> {
+        self.cancel.subscribe()
+    }
+
+    /// Mark that local AI lyrics generation has started or changed status for `generation`.
+    pub fn set_ai_state(&self, generation: u64, ai_state: Option<AiLyricsState>) -> bool {
+        let guard = self.gate.lock().unwrap();
+        if *guard != generation {
+            return false;
+        }
+        let mut snap = self.state.borrow().clone();
+        snap.ai_state = ai_state;
+        self.state.send_replace(snap);
+        true
+    }
+
+    /// Incrementally publish locally generated word-timed lines for `generation`.
+    pub fn publish_ai_partial(
+        &self,
+        generation: u64,
+        track: &Track,
+        lines: Vec<crate::LyricLine>,
+        covered_secs: f64,
+        total_secs: Option<f64>,
+    ) -> bool {
+        let guard = self.gate.lock().unwrap();
+        if *guard != generation {
+            return false;
+        }
+        let lyrics = if lines.is_empty() {
+            self.state.borrow().lyrics.clone()
+        } else {
+            Some(crate::Lyrics {
+                lines,
+                synced: true,
+            })
+        };
+        let source = if lyrics.as_ref().is_some_and(|l| l.synced) {
+            Some("local-ai".into())
+        } else {
+            self.state.borrow().source.clone()
+        };
+        let prev_errors = self.state.borrow().source_errors.clone();
+        self.state.send_replace(Snapshot {
+            loading: false,
+            track: Some(track.clone()),
+            generation,
+            source,
+            lyrics,
+            error: None,
+            source_errors: prev_errors,
+            ai_state: Some(AiLyricsState::Generating {
+                covered_secs,
+                total_secs,
+            }),
+        });
+        true
+    }
+
+    /// Finalize locally generated Enhanced LRC for `generation` and persist into automatic cache
+    /// (never overwriting a manual cache).
+    pub fn publish_ai_complete(
+        &self,
+        generation: u64,
+        track: &Track,
+        enhanced_lrc: String,
+        options: &Options,
+    ) -> bool {
+        let guard = self.gate.lock().unwrap();
+        if *guard != generation {
+            return false;
+        }
+        let raw = Text {
+            text: enhanced_lrc,
+            format: "lrc".into(),
+            translation: None,
+            instrumental: false,
+        };
+        let parsed = raw.parsed();
+        if parsed.is_empty() {
+            let mut snap = self.state.borrow().clone();
+            snap.ai_state = None;
+            self.state.send_replace(snap);
+            return true;
+        }
+        let mut errors = self.state.borrow().source_errors.clone();
+        if !self.read(track, options).is_some_and(|c| c.manual) {
+            if let Err(e) = self.persist(track, &raw, "local-ai", false, options) {
+                errors.insert("cache".into(), e);
+            }
+        }
+        self.state.send_replace(Snapshot {
+            loading: false,
+            track: Some(track.clone()),
+            generation,
+            source: Some("local-ai".into()),
+            lyrics: Some(parsed),
+            error: None,
+            source_errors: errors,
+            ai_state: None,
+        });
+        true
+    }
+
+    pub fn publish_ai_failed(&self, generation: u64, message: String) -> bool {
+        let guard = self.gate.lock().unwrap();
+        if *guard != generation {
+            return false;
+        }
+        let mut snap = self.state.borrow().clone();
+        snap.loading = false;
+        snap.ai_state = Some(AiLyricsState::Failed { message });
+        self.state.send_replace(snap);
+        true
     }
     async fn chain(
         &self,

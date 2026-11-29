@@ -53,6 +53,9 @@ pub struct Settings {
     pub menubar_lyrics_visible: bool,
     pub menubar_lyric_highlight: String,
     pub notification_lyrics: bool,
+    pub ai_lyrics_enabled: bool,
+    pub ai_lyrics_separate_vocals: bool,
+    pub ai_lyrics_language: String,
     pub playlists_view_mode: String,
     pub shortcuts: BTreeMap<String, String>,
     pub global_shortcuts: BTreeMap<String, String>,
@@ -96,6 +99,9 @@ impl Default for Settings {
             menubar_lyrics_visible: true,
             menubar_lyric_highlight: "system".into(),
             notification_lyrics: false,
+            ai_lyrics_enabled: false,
+            ai_lyrics_separate_vocals: true,
+            ai_lyrics_language: "auto".into(),
             playlists_view_mode: "grid".into(),
             shortcuts: BTreeMap::new(),
             global_shortcuts: BTreeMap::new(),
@@ -147,6 +153,9 @@ impl Settings {
             && self.menubar_lyric_highlight.starts_with('#')
             && self.menubar_lyric_highlight.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)) {
             self.menubar_lyric_highlight = "system".into();
+        }
+        if !["auto", "zh", "en", "ja", "ko", "yue"].contains(&self.ai_lyrics_language.as_str()) {
+            self.ai_lyrics_language = "auto".into();
         }
         self.schema_version = self.schema_version.max(1);
         if !["light", "dark", "system"].contains(&self.theme_mode.as_str()) {

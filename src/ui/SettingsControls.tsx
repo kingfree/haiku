@@ -81,11 +81,13 @@ export function SettingSwitch(props: {
   label: string;
   hideLabel?: boolean;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <BaseSwitch
       checked={props.checked}
+      disabled={props.disabled}
       onChange={(e) => props.onChange(e.checked)}
       accessibilityLabel={props.label}
       class={`flex-row items-center gap-2 rounded-full ${focus}`}
@@ -103,12 +105,13 @@ export function SettingSwitchRow(props: {
   label: string;
   description?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
   divider?: boolean;
 }) {
   return (
     <SettingRow title={props.label} description={props.description} divider={props.divider}>
-      <SettingSwitch label={props.label} hideLabel checked={props.checked} onChange={props.onChange} />
+      <SettingSwitch label={props.label} hideLabel checked={props.checked} disabled={props.disabled} onChange={props.onChange} />
     </SettingRow>
   );
 }

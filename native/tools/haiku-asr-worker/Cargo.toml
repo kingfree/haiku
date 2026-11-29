@@ -1,0 +1,12 @@
+[package]
+name = "haiku-asr-worker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+anyhow.workspace = true
+haiku-asr.workspace = true
+haiku-lyrics.workspace = true
+sherpa-onnx = "2.0.3"
