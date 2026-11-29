@@ -9,10 +9,14 @@ export const chromeHeight = () => Math.max(token("toolbar-height"), titleBar().h
 /** Linux draws the window itself on a transparent surface, so it rounds its own corners
  * (square while maximized or full screen, where the window meets the screen edges). */
 export const roundedWindow = () => desktopAvailable && platform.os === "linux";
-export function ShellFrame(props: { children?: JSX.Element }) {
+/** The class a window's root takes to round its corners (call while rendering). */
+export function windowCorners() {
   const win = currentWindow();
-  const rounded = () => roundedWindow() && (win.state()?.mode ?? "normal") === "normal";
-  return <View class={`flex-1 flex-row bg-sidebar overflow-hidden ${rounded() ? "rounded-(--window-radius)" : ""}`}>{props.children}</View>;
+  return () => roundedWindow() && (win.state()?.mode ?? "normal") === "normal" ? "overflow-hidden rounded-(--window-radius)" : "";
+}
+export function ShellFrame(props: { children?: JSX.Element }) {
+  const corners = windowCorners();
+  return <View class={`flex-1 flex-row bg-sidebar ${corners()}`}>{props.children}</View>;
 }
 export function ShellSidebar(props: { children?: JSX.Element; class?: string }) {
   return <View class={`shrink-0 bg-sidebar ${props.class ?? ""}`} style={{ width: token("sidebar-width") }}>{props.children}</View>;
