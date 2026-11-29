@@ -6,7 +6,7 @@ import { createAppearance, modes, type AppearanceMode } from "../ui/theme";
 import { SidebarItem, SectionLabel } from "../ui/Navigation";
 import { IconButton } from "../ui/IconButton";
 import { CommandTrigger } from "../ui/SearchField";
-import { SidebarChrome, ShellFrame, ShellSidebar, NavigationBar, NavigationLayoutContext, WindowPanel } from "../ui/Chrome";
+import { SidebarChrome, ShellFrame, ShellSidebar, NavigationBar, NavigationLayoutContext, WindowPanel, WindowControls, drawsWindowControls, roundedWindow } from "../ui/Chrome";
 import { PlaceholderPage } from "../pages/PlaceholderPage";
 import { CollectionPage } from "../pages/CollectionPage";
 import { CollectionsBrowser, PlaylistSidebar } from "../pages/CollectionsBrowser";
@@ -34,6 +34,8 @@ import { createPageSource, PageSourceContext } from "./pageSource";
 import { TrackEditor } from "../pages/TrackEditor";
 import { SourceChip } from "../ui/SourceChip";
 
+/** Standard and comfortable-minimum window sizes (STANDARDS.md). */
+const DEFAULT_WINDOW = { width: 1200, height: 800 }, MIN_WINDOW = { width: 900, height: 700 };
 export function AppShell(props: {
   initialMode?: AppearanceMode; initialOverlay?: "settings" | "command";
   initialDownloadDirectory?: string;
@@ -131,7 +133,17 @@ export function AppShell(props: {
   const binding=(id:string,fallback:string)=>appBindings()[id]??fallback;
   effect(() => {
     Core.initialize();
-    win.set({ title: "Haiku", closeOnPress: false, titleBar: { style: "hidden", height: token("toolbar-height") } });
+    win.set({ title: "Haiku", closeOnPress: false, minSize: MIN_WINDOW, transparent: roundedWindow(), titleBar: { style: "hidden", height: token("toolbar-height") } });
+  });
+  // The implicit main window opens at the platform's default size (tiny on GTK): the first time
+  // it shows below the comfortable minimum, give it the standard size and center it.
+  let sized = false;
+  effect(() => {
+    const state = win.state();
+    if (sized || !state) return;
+    sized = true;
+    const { width, height } = state.contentBounds.size;
+    if (width < MIN_WINDOW.width || height < MIN_WINDOW.height) { win.setBounds({ size: DEFAULT_WINDOW }); win.center(); }
   });
   effect(() => {
     DesktopMenu.setApplicationMenu([
@@ -307,6 +319,11 @@ export function AppShell(props: {
     <If when={hasSources()}>
       <SourceChip items={pageSource.current()!.items()} value={pageSource.current()!.value()}
         disabled={navigationBlocked()} onChange={(value)=>pageSource.current()?.select(value)} />
+    </If>
+    {/* Hidden title bar without system controls (Linux): our own sit in the window's corner,
+        12pt from its top and right edges, level with the sidebar's first row. */}
+    <If when={drawsWindowControls()}>
+      <View class="shrink-0 self-start mt-3 -mr-3 ml-2"><WindowControls onClose={() => win.hide()} /></View>
     </If>
   </NavigationBar>;
   return <PageSourceContext.Provider value={pageSource}><PageRefreshContext.Provider value={refresh}>

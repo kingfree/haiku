@@ -2,7 +2,7 @@ import { cleanup, effect, signal, Text, token, View } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { titleBar, Window } from "nsh/desktop";
 import { focus } from "../ui/Button";
-import { chromeHeight } from "../ui/Chrome";
+import { chromeHeight, drawsWindowControls, roundedWindow, windowCorners, WindowControls } from "../ui/Chrome";
 import { createPlugins } from "../state/plugins";
 import { startHttpCapture, stopHttpCapture } from "../state/devtools";
 import { LogsView } from "./Diagnostics";
@@ -20,7 +20,7 @@ export function openDevTools() {
   if (existing) { existing.focus(); return; }
   Window.open(() => <DevTools />, {
     id: WINDOW_ID, title: "开发工具", defaultSize: { width: 1180, height: 780 }, minSize: { width: 960, height: 620 },
-    defaultPosition: "center", restoreBounds: true, titleBar: { style: "hidden", height: token("toolbar-height") },
+    defaultPosition: "center", restoreBounds: true, transparent: roundedWindow(), titleBar: { style: "hidden", height: token("toolbar-height") },
   });
 }
 export function closeDevTools() { Window.get(WINDOW_ID)?.close(); }
@@ -33,7 +33,8 @@ function DevTools() {
   effect(() => { const c = plugins.core(); if (c) startHttpCapture(c); });
   cleanup(stopHttpCapture);
   const logSources = () => plugins.value().sources.map((s) => ({ value: s.sourceId, title: s.displayName || s.sourceId }));
-  return <View class="flex-1 flex-col bg-background">
+  const corners = windowCorners();
+  return <View class={`flex-1 flex-col bg-background ${corners()}`}>
     <View class="shrink-0 flex-row items-center" style={{ height: chromeHeight() }} desktop={{ windowDrag: true }}>
       <View class="shrink-0" style={{ width: titleBar().left }} />
       <View class="flex-1 flex-row justify-center">
@@ -47,6 +48,10 @@ function DevTools() {
         </Tabs>
       </View>
       <View class="shrink-0" style={{ width: titleBar().left }} />
+      {/* Linux: our own buttons in the window corner, as in the main window; the tabs stay centered. */}
+      <If when={drawsWindowControls()}>
+        <View class="absolute top-3 right-3"><WindowControls onClose={closeDevTools} /></View>
+      </If>
     </View>
     <View class="flex-1 min-h-0 flex-col px-5 pt-2 pb-5">
       <If when={!!plugins.core()}>

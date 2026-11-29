@@ -67,9 +67,13 @@ pub fn PlayerDock(cx: Scope<PlayerDockEvent>) -> impl IntoElement {
         .flex_row().items_center().px_3()
         .child(view().test_id("dock-material").absolute().inset_0()
             .pointer_events(nsh_core::PointerEvents::None)
-            .overflow_hidden().backdrop_blur(px(if native_glass {0.} else {
+            .overflow_hidden().backdrop_blur(px(if native_glass || !cfg!(target_os = "macos") {0.} else {
                 theme().tokens().number("dock-blur-radius").unwrap_or(20.)
             }))
+            // Off macOS the engine's backdrop blur samples stale frames on the transparent
+            // window (the previous track ghosts through): sit on an opaque content surface.
+            .child(when(|| !cfg!(target_os = "macos"), || view().absolute().inset_0()
+                .bg(move || theme().background)))
             .child(when(move ||native_glass, move || {
                 // AppKit owns the blur radius. Blend in a small amount of the
                 // original backdrop to soften the material without fading controls.
@@ -145,9 +149,10 @@ pub fn PlayerDock(cx: Scope<PlayerDockEvent>) -> impl IntoElement {
             .child(volume)
             .child(queue))
 }
-/// Desktop lyrics are a macOS-only surface; the toggle shares the shortcut's settings path.
+/// Desktop lyrics are a desktop surface (an AppKit panel on macOS, an overlay window of the
+/// app's elsewhere); the toggle shares the shortcut's settings path.
 fn desktop_lyrics_toggle(bridge: std::rc::Rc<crate::core::CoreBridge>) -> Option<nsh_base::ButtonElement> {
-    if !cfg!(target_os = "macos") {
+    if !nsh_core::element::os().is_desktop() {
         return None;
     }
     let settings = bridge.settings;

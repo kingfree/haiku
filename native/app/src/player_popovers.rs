@@ -6,12 +6,12 @@ use crate::{
 };
 use haiku_playback::Command;
 use nsh_base::{PopoverEvent, SliderValue, popover, slider, theme};
-use nsh_core::{
-    element::{AnyElement, NativeEvent},
-    geometry::Axis,
-    prelude::*,
-};
+#[cfg(target_os = "macos")]
+use nsh_core::element::NativeEvent;
+use nsh_core::{element::AnyElement, geometry::Axis, prelude::*};
+#[cfg(target_os = "macos")]
 use serde_json::json;
+#[cfg(target_os = "macos")]
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,

@@ -65,6 +65,7 @@ haiku-nsh/
 - `haiku-model::events::EventSink`：所有核心事件的统一出口，保留 generation。
 - `haiku-library::tags`：音频标签读写（`AudioTags`、`write_tag`），本地曲库与下载共用；`haiku-services` 依赖 `haiku-library`。
 - `haiku-store::data_root`：数据根解析。
+- 桌面歌词：macOS 为 `haiku-macos::desktop_lyrics` 的 AppKit 面板；其他桌面平台为 `app/src/platform/desktop_lyrics_window.rs` 的 NSH overlay 窗口（需 `nsh.json` 的 `capabilities.windows.overlay`），两者共用 `app/src/desktop_lyrics.rs` 的投影与 `layout`/`halo` 策略。GTK 4 无置顶、任务栏与位置 API，Linux 由 `platform/gtk_overlay.rs` 经 EWMH 补齐置顶并记住位置（`haiku_state/desktop-lyrics-window.json`），锁定时用输入区域只保留解锁按钮；GNOME Wayland 不允许客户端置顶，故 Wayland 会话下应用默认经 XWayland 运行（`HAIKU_WAYLAND=1` 或显式 `GDK_BACKEND` 可关闭）。
 
 依赖规则：
 

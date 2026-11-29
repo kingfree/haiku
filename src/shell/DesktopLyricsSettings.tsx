@@ -1,4 +1,4 @@
-import { signal, Text, token } from "nsh";
+import { platform, signal, Text, token } from "nsh";
 import { Button } from "../ui/Button";
 import { ColorPairPresets, ColorPickerButton } from "../ui/ColorControls";
 import {
@@ -21,8 +21,12 @@ const presets=[
   {name:"紫雾",first:"#F5F0FF",second:"#9B7BFF"},
   {name:"墨夜",first:"#2B2B2B",second:"#E05A47"},
 ];
+/** macOS draws an AppKit panel with the system font panel and material; elsewhere an overlay
+ * window of the app's: the system font in a chosen weight, a scrim for the blurred backdrop. */
+const macos=platform.os==="macos";
 const label=(color:string)=>color==="system"?"跟随系统":color.toUpperCase();
-/** The weight comes from the face picked in the system font panel; shown here, not edited. */
+/** On macOS the weight comes from the face picked in the system font panel (shown, not edited);
+ * elsewhere it is chosen here. */
 const weights:Record<Preferences["fontWeight"],string>={light:"细体",regular:"常规",medium:"中等",semibold:"半粗",bold:"粗体"};
 /** Native surface preferences share the durable Rust settings authority. */
 export function DesktopLyricsSettings(props:{settings:ReturnType<typeof createSettings>}) {
@@ -31,15 +35,22 @@ export function DesktopLyricsSettings(props:{settings:ReturnType<typeof createSe
   const error=signal("");
   return <SettingSection testID="desktop-lyrics-settings" title="桌面歌词">
     <SettingSwitchRow label="显示桌面歌词" checked={d().visible} onChange={visible=>patch({visible})} />
-    <SettingSwitchRow divider label="锁定桌面歌词" description="锁定后鼠标穿透，悬停时可解锁。" checked={d().locked} onChange={locked=>patch({locked})} />
+    <SettingSwitchRow divider label="锁定桌面歌词" description={platform.os==="windows"?"锁定后鼠标穿透，可在此处解锁。":"锁定后鼠标穿透，悬停时可解锁。"} checked={d().locked} onChange={locked=>patch({locked})} />
     <SettingSelectRow divider label="桌面歌词布局" value={d().layout} items={[
       {value:"classic",title:"经典"},{value:"focus",title:"焦点"},{value:"left",title:"左对齐"},{value:"stage",title:"舞台"},
     ]} onChange={layout=>patch({layout:layout as Preferences["layout"]})} />
-    <SettingRow divider title="桌面歌词字体" description={`${d().font || "系统字体"} · ${weights[d().fontWeight] ?? "常规"}`}>
-      <Button label="选择桌面歌词字体…" size="sm" onPress={()=>void (async()=>{
-        try {await props.settings.core()!.settings.pickDesktopFont();error.set("");}catch(e){error.set(String(e));}
-      })()} />
-    </SettingRow>
+    <If when={macos}>
+      <SettingRow divider title="桌面歌词字体" description={`${d().font || "系统字体"} · ${weights[d().fontWeight] ?? "常规"}`}>
+        <Button label="选择桌面歌词字体…" size="sm" onPress={()=>void (async()=>{
+          try {await props.settings.core()!.settings.pickDesktopFont();error.set("");}catch(e){error.set(String(e));}
+        })()} />
+      </SettingRow>
+    </If>
+    <If when={!macos}>
+      <SettingSelectRow divider label="桌面歌词字重" value={d().fontWeight} items={
+        (Object.keys(weights) as Preferences["fontWeight"][]).map(value=>({value,title:weights[value]}))
+      } onChange={fontWeight=>patch({fontWeight:fontWeight as Preferences["fontWeight"]})} />
+    </If>
     <If when={!!error()}><Text class="px-3 pb-2 text-sm text-destructive">{error()}</Text></If>
     <SettingCardBlock divider>
       <SettingSlider label="桌面歌词字号" testID="desktop-lyrics-font-size" value={d().fontSize} min={14} max={60} step={1} onChange={fontSize=>patch({fontSize})} />
@@ -59,7 +70,7 @@ export function DesktopLyricsSettings(props:{settings:ReturnType<typeof createSe
     <SettingSwitchRow divider label="桌面歌词阴影" checked={d().shadow??d().outline} onChange={shadow=>patch({shadow})} />
     <SettingSwitchRow divider label="桌面歌词显示译文" checked={d().showTranslation} onChange={showTranslation=>patch({showTranslation})} />
     <SettingSelectRow divider label="桌面歌词背景" value={d().background} items={[
-      {value:"none",title:"透明"},{value:"solid",title:"纯色"},{value:"liquid",title:"系统模糊"},
+      {value:"none",title:"透明"},{value:"solid",title:"纯色"},{value:"liquid",title:macos?"系统模糊":"柔和底色"},
     ]} onChange={background=>patch({background:background as Preferences["background"]})} />
     <If when={d().background!=="none"}>
       <SettingCardBlock divider>
@@ -68,7 +79,7 @@ export function DesktopLyricsSettings(props:{settings:ReturnType<typeof createSe
             format={v=>`${Math.round(v)}%`} onChange={backgroundOpacity=>patch({backgroundOpacity})} />
         </If>
         <If when={d().background==="liquid"}>
-          <SettingSlider label="模糊强度" value={d().blurStrength??100} min={0} max={100} step={5}
+          <SettingSlider label={macos?"模糊强度":"底色强度"} value={d().blurStrength??100} min={0} max={100} step={5}
             format={v=>`${Math.round(v)}%`} onChange={blurStrength=>patch({blurStrength})} />
         </If>
         <SettingSlider label="背景圆角" value={d().cornerRadius??14} min={0} max={24} step={1}

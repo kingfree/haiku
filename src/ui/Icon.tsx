@@ -36,8 +36,10 @@ const code = "asset:/ui/icons/code-brackets.svg";
 const edit = "asset:/ui/icons/edit-pencil.svg";
 const more = "asset:/ui/icons/more-horiz.svg";
 const trash = "asset:/ui/icons/trash.svg";
+const minus = "asset:/ui/icons/minus.svg";
+const square = "asset:/ui/icons/square.svg";
 const icons = { home, grid, radio, search, music, heart, clock, stats, download, settings, left, right, down, close, warning, plus, check, palette,
-  user, play, pause, skipNext, skipPrev, playlist, captions, folder, plug, sync, keyboard, code, edit, more, trash,
+  user, play, pause, skipNext, skipPrev, playlist, captions, folder, plug, sync, keyboard, code, edit, more, trash, minus, square,
   harmonyosDownload, harmonyosHeart, harmonyosHeartFill, harmonyosDotGrid1x2 };
 export type IconName = keyof typeof icons;
 export function Icon(props: {
