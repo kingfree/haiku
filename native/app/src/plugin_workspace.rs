@@ -229,16 +229,25 @@ pub(crate) fn prompt_of(path: &Path) -> Result<String, String> {
     Ok(prompt(path, &meta))
 }
 
-/// The system clipboard, through the platform's command-line tool.
+/// The system clipboard, through the platform API (NSPasteboard / Win32 / X11).
+///
+/// Not a command-line tool: `pbcopy` drops non-ASCII text when the bundle is launched
+/// without a UTF-8 `LANG`, `clip` uses the ANSI code page, and `xclip` may be missing.
+/// One handle lives for the whole process, because on X11 the contents are served by
+/// the owning handle and vanish when it is dropped.
 pub(crate) fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    use std::io::Write;
-    let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") { ("pbcopy", &[]) }
-        else if cfg!(target_os = "windows") { ("clip", &[]) } else { ("xclip", &["-selection", "clipboard"]) };
-    let mut child = std::process::Command::new(program).args(args)
-        .stdin(std::process::Stdio::piped()).spawn().map_err(|e| format!("无法写入剪贴板：{e}"))?;
-    child.stdin.take().ok_or("无法写入剪贴板")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if status.success() { Ok(()) } else { Err(format!("无法写入剪贴板：{program} 退出码 {status}")) }
+    use std::sync::{Mutex, OnceLock};
+    static CLIPBOARD: OnceLock<Mutex<Option<arboard::Clipboard>>> = OnceLock::new();
+    let mut slot = CLIPBOARD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        *slot = Some(arboard::Clipboard::new().map_err(|e| format!("无法打开剪贴板：{e}"))?);
+    }
+    let result = slot.as_mut().expect("clipboard initialised").set_text(text);
+    result.map_err(|e| {
+        // A broken handle (e.g. the X server went away) is rebuilt on the next call.
+        *slot = None;
+        format!("无法写入剪贴板：{e}")
+    })
 }
 
 /// The package logo as a data URL: an official raster logo the agent fetched, else `logo.svg`
