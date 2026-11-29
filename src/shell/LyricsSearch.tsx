@@ -6,7 +6,7 @@ import { Field } from "../ui/LibraryControls";
 import { Dialog } from "../ui/Surfaces";
 import { DialogHeader, ErrorHint } from "../ui/DialogHeader";
 import { SettingSelect } from "../ui/SettingsControls";
-import { lyricsProviders, withLyricsDefaults, type AsrModelStatus, type SettingsSnapshot } from "../state/settings";
+import { lyricsProviders, withLyricsDefaults, type AsrModelsStatus, type SettingsSnapshot } from "../state/settings";
 
 /** Drafts and preview selection belong to this dialog; Rust owns results and cancellation. */
 export function LyricsSearch(props: { core: Core; open: boolean; onClose: () => void }) {
@@ -17,11 +17,11 @@ export function LyricsSearch(props: { core: Core; open: boolean; onClose: () => 
   const lastQuery = signal("");
   const searching = signal(false), resolving = signal(false), saving = signal(false);
   const snapshot = signal<any>(props.core.lyrics.snapshot());
-  const asrModel = signal<AsrModelStatus>(props.core.lyrics.asrModelStatus() as AsrModelStatus);
+  const asrModels = signal<AsrModelsStatus>(props.core.lyrics.asrModelStatus() as AsrModelsStatus);
   const settings = signal(withLyricsDefaults(props.core.settings.get() as SettingsSnapshot));
   cleanup(props.core.settings.onChange(s => settings.set(withLyricsDefaults(s as SettingsSnapshot))));
   cleanup(props.core.lyrics.onChange(s => snapshot.set(s)));
-  cleanup(props.core.lyrics.onAsrModelChange(s => asrModel.set(s as AsrModelStatus)));
+  cleanup(props.core.lyrics.onAsrModelChange(s => asrModels.set(s as AsrModelsStatus)));
   let searchVersion = 0, previewVersion = 0;
   let identity = "";
   const enabled = () => lyricsProviders(settings()).filter(p =>
@@ -146,7 +146,7 @@ export function LyricsSearch(props: { core: Core; open: boolean; onClose: () => 
     </View>
     <View class="flex-row items-center gap-2">
       <Button label="恢复自动" disabled={saving() || !snapshot().track} onPress={() => void apply(true)} />
-      <If when={asrModel().status === "ready"}>
+      <If when={asrModels().sensevoice.status === "ready" || asrModels().qwen3.status === "ready"}>
         <Button label="本地生成逐字歌词" disabled={saving() || !snapshot().track} onPress={() => {
           void props.core.lyrics.generateLocal().catch(e => error.set(String(e)));
           close();

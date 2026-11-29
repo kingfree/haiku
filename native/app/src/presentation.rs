@@ -484,7 +484,7 @@ fn bind_lyrics(
                     let needs_ai = snap.generation == generation
                         && snap.lyrics.as_ref().is_none_or(|l| !l.synced)
                         && options.ai_lyrics_enabled
-                        && asr.is_ready();
+                        && asr.is_model_ready(&options.ai_lyrics_model);
                     if needs_ai {
                         crate::lyrics::run_ai_lyrics(
                             service,

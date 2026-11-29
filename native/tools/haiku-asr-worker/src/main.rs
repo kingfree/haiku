@@ -1,22 +1,23 @@
 //! Standalone local ASR worker process (`haiku-asr-worker`).
 //!
 //! Reads binary-framed PCM chunks from stdin and emits incremental JSONL karaoke lyric events
-//! to stdout. Isolates ONNX Runtime memory and C++ FFI from the main Haiku playback process.
+//! to stdout. Supports both `sensevoice` (SenseVoice Small INT8) and `qwen3` (Qwen3-ASR 0.6B INT8),
+//! isolating ONNX Runtime memory and C++ FFI from the main Haiku playback process.
 
 mod source_separation;
 
 use anyhow::{Context, Result, anyhow, bail};
 use haiku_asr::{
-    models::ModelPaths,
-    postprocess::build_lines_from_tokens,
+    models::{MODEL_QWEN3, ModelPaths, normalize_model_id},
+    postprocess::{align_text_with_anchors, align_text_with_energy, build_lines_from_tokens},
     protocol::{
         StartJobRequest, WorkerEvent, WorkerRequest, read_request_sync, write_event_sync,
     },
 };
 use haiku_lyrics::LyricLine;
 use sherpa_onnx::{
-    LinearResampler, OfflineRecognizer, OfflineRecognizerConfig, OfflineSenseVoiceModelConfig,
-    SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
+    LinearResampler, OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
+    OfflineSenseVoiceModelConfig, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
 };
 use source_separation::SpleeterSeparator;
 use std::{
@@ -32,12 +33,14 @@ struct WorkerState {
     paths: ModelPaths,
     threads: i32,
     separator: Option<SpleeterSeparator>,
-    recognizer: Option<(String, OfflineRecognizer)>,
+    sensevoice: Option<(String, OfflineRecognizer)>,
+    qwen3: Option<OfflineRecognizer>,
     active: Option<ActiveJob>,
 }
 
 struct ActiveJob {
     job_id: u64,
+    model: String,
     separate_vocals: bool,
     vad: VoiceActivityDetector,
     resampler: Option<(i32, LinearResampler)>,
@@ -51,32 +54,65 @@ impl WorkerState {
             paths,
             threads,
             separator: None,
-            recognizer: None,
+            sensevoice: None,
+            qwen3: None,
             active: None,
         }
     }
 
-    fn ensure_recognizer(&mut self, language: &str) -> Result<&OfflineRecognizer> {
+    fn ensure_sensevoice(&mut self, language: &str) -> Result<()> {
         let lang = normalize_lang(language);
-        let needs_load = match &self.recognizer {
+        let needs_load = match &self.sensevoice {
             Some((cur, _)) => cur != lang,
             None => true,
         };
         if needs_load {
+            if !self.paths.is_sensevoice_complete() {
+                bail!("SenseVoice 模型文件不完整");
+            }
             let mut cfg = OfflineRecognizerConfig::default();
             cfg.model_config.sense_voice = OfflineSenseVoiceModelConfig {
                 model: Some(self.paths.sensevoice_model.to_string_lossy().into_owned()),
                 language: Some(lang.to_string()),
                 use_itn: true,
             };
-            cfg.model_config.tokens = Some(self.paths.sensevoice_tokens.to_string_lossy().into_owned());
+            cfg.model_config.tokens =
+                Some(self.paths.sensevoice_tokens.to_string_lossy().into_owned());
             cfg.model_config.num_threads = self.threads;
             cfg.model_config.provider = Some("cpu".into());
             let rec = OfflineRecognizer::create(&cfg)
                 .ok_or_else(|| anyhow!("初始化 SenseVoice 识别引擎失败"))?;
-            self.recognizer = Some((lang.to_string(), rec));
+            self.sensevoice = Some((lang.to_string(), rec));
         }
-        Ok(&self.recognizer.as_ref().unwrap().1)
+        Ok(())
+    }
+
+    fn ensure_qwen3(&mut self) -> Result<()> {
+        if self.qwen3.is_none() {
+            if !self.paths.is_qwen3_complete() {
+                bail!("Qwen3-ASR 0.6B 模型文件不完整");
+            }
+            let mut cfg = OfflineRecognizerConfig::default();
+            cfg.model_config.qwen3_asr = OfflineQwen3ASRModelConfig {
+                conv_frontend: Some(
+                    self.paths
+                        .qwen3_conv_frontend
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                encoder: Some(self.paths.qwen3_encoder.to_string_lossy().into_owned()),
+                decoder: Some(self.paths.qwen3_decoder.to_string_lossy().into_owned()),
+                tokenizer: Some(self.paths.qwen3_tokenizer.to_string_lossy().into_owned()),
+                ..Default::default()
+            };
+            cfg.model_config.tokens = Some(String::new());
+            cfg.model_config.num_threads = self.threads;
+            cfg.model_config.provider = Some("cpu".into());
+            let rec = OfflineRecognizer::create(&cfg)
+                .ok_or_else(|| anyhow!("初始化 Qwen3-ASR 0.6B 识别引擎失败"))?;
+            self.qwen3 = Some(rec);
+        }
+        Ok(())
     }
 
     fn ensure_separator(&mut self) -> Result<&SpleeterSeparator> {
@@ -92,7 +128,19 @@ impl WorkerState {
     }
 
     fn start_job(&mut self, req: StartJobRequest) -> Result<()> {
-        self.ensure_recognizer(&req.language)?;
+        let model = normalize_model_id(&req.model).to_string();
+        if model == MODEL_QWEN3 {
+            self.ensure_qwen3()?;
+            // If SenseVoice is also installed on disk, load it as a fast CTC acoustic anchor
+            // aligner so Qwen3-ASR gets frame-accurate word timestamps at ~0.008x RTF overhead.
+            if self.paths.is_sensevoice_complete() {
+                let _ = self.ensure_sensevoice(&req.language);
+            }
+        } else {
+            // Release Qwen3 RAM immediately if switching back to the lightweight model.
+            self.qwen3 = None;
+            self.ensure_sensevoice(&req.language)?;
+        }
         if req.separate_vocals {
             self.ensure_separator()?;
         }
@@ -116,6 +164,7 @@ impl WorkerState {
 
         self.active = Some(ActiveJob {
             job_id: req.job_id,
+            model,
             separate_vocals: req.separate_vocals,
             vad,
             resampler: None,
@@ -146,7 +195,10 @@ impl WorkerState {
                 sep.extract_mono_vocals(planar_pcm, channels as usize, sample_rate as i32)?;
             (mono_vocals, out_sr)
         } else {
-            (mix_planar_to_mono(planar_pcm, channels as usize), sample_rate as i32)
+            (
+                mix_planar_to_mono(planar_pcm, channels as usize),
+                sample_rate as i32,
+            )
         };
 
         // Crop overlap padding on both sides so STFT boundary artifacts never enter VAD.
@@ -157,15 +209,20 @@ impl WorkerState {
         let kept = &mono[start..end];
         let kept_secs = (kept.len() as f64) / (mono_sr.max(1) as f64);
 
-        let recognizer = &self
-            .recognizer
-            .as_ref()
-            .ok_or_else(|| anyhow!("recognizer not initialized"))?
-            .1;
+        let sv_ref = self.sensevoice.as_ref().map(|(_, r)| r);
+        let qwen_ref = self.qwen3.as_ref();
         let job = self.active.as_mut().unwrap();
 
         let mono_16k = resample_if_needed(&mut job.resampler, mono_sr, kept, false)?;
-        let lines = feed_vad_and_decode(&job.vad, &mut job.vad_tail, recognizer, &mono_16k, false);
+        let lines = feed_vad_and_decode(
+            &job.vad,
+            &mut job.vad_tail,
+            &job.model,
+            sv_ref,
+            qwen_ref,
+            &mono_16k,
+            false,
+        );
         job.covered_secs = (base_sec + kept_secs).max(job.covered_secs);
         Ok((job.covered_secs, lines))
     }
@@ -177,18 +234,23 @@ impl WorkerState {
         if job.job_id != job_id {
             return Ok((0.0, Vec::new()));
         }
-        let recognizer = &self
-            .recognizer
-            .as_ref()
-            .ok_or_else(|| anyhow!("recognizer not initialized"))?
-            .1;
+        let sv_ref = self.sensevoice.as_ref().map(|(_, r)| r);
+        let qwen_ref = self.qwen3.as_ref();
 
         let tail_16k = if let Some((_, resampler)) = job.resampler.as_ref() {
             resampler.resample(&[], true)
         } else {
             Vec::new()
         };
-        let lines = feed_vad_and_decode(&job.vad, &mut job.vad_tail, recognizer, &tail_16k, true);
+        let lines = feed_vad_and_decode(
+            &job.vad,
+            &mut job.vad_tail,
+            &job.model,
+            sv_ref,
+            qwen_ref,
+            &tail_16k,
+            true,
+        );
         Ok((job.covered_secs, lines))
     }
 
@@ -252,7 +314,9 @@ fn resample_if_needed(
 fn feed_vad_and_decode(
     vad: &VoiceActivityDetector,
     tail: &mut Vec<f32>,
-    recognizer: &OfflineRecognizer,
+    model: &str,
+    sensevoice: Option<&OfflineRecognizer>,
+    qwen3: Option<&OfflineRecognizer>,
     samples_16k: &[f32],
     flush: bool,
 ) -> Vec<LyricLine> {
@@ -265,7 +329,7 @@ fn feed_vad_and_decode(
     let mut lines = Vec::new();
     while pos + VAD_WINDOW_SIZE <= combined.len() {
         vad.accept_waveform(&combined[pos..pos + VAD_WINDOW_SIZE]);
-        drain_vad_segments(vad, recognizer, &mut lines);
+        drain_vad_segments(vad, model, sensevoice, qwen3, &mut lines);
         pos += VAD_WINDOW_SIZE;
     }
 
@@ -282,32 +346,76 @@ fn feed_vad_and_decode(
 
     if flush {
         vad.flush();
-        drain_vad_segments(vad, recognizer, &mut lines);
+        drain_vad_segments(vad, model, sensevoice, qwen3, &mut lines);
     }
     lines
 }
 
 fn drain_vad_segments(
     vad: &VoiceActivityDetector,
-    recognizer: &OfflineRecognizer,
+    model: &str,
+    sensevoice: Option<&OfflineRecognizer>,
+    qwen3: Option<&OfflineRecognizer>,
     out: &mut Vec<LyricLine>,
 ) {
     while let Some(seg) = vad.front() {
         let seg_start = (seg.start() as f64) / (VAD_SAMPLE_RATE as f64);
         let samples = seg.samples();
         if !samples.is_empty() {
-            let stream = recognizer.create_stream();
-            stream.accept_waveform(VAD_SAMPLE_RATE, samples);
-            recognizer.decode(&stream);
-            if let Some(res) = stream.get_result() {
-                if let Some(timestamps) = res.timestamps {
-                    if !res.tokens.is_empty() {
-                        out.extend(build_lines_from_tokens(
-                            seg_start,
-                            &res.tokens,
-                            &timestamps,
-                            samples,
-                        ));
+            if model == MODEL_QWEN3 {
+                if let Some(qwen) = qwen3 {
+                    let stream = qwen.create_stream();
+                    stream.accept_waveform(VAD_SAMPLE_RATE, samples);
+                    qwen.decode(&stream);
+                    if let Some(res) = stream.get_result() {
+                        let text = res.text.trim();
+                        if !text.is_empty() {
+                            if let Some(ts) = res.timestamps.filter(|t| !t.is_empty()) {
+                                out.extend(build_lines_from_tokens(
+                                    seg_start,
+                                    &res.tokens,
+                                    &ts,
+                                    samples,
+                                ));
+                            } else if let Some(sv) = sensevoice {
+                                let sv_stream = sv.create_stream();
+                                sv_stream.accept_waveform(VAD_SAMPLE_RATE, samples);
+                                sv.decode(&sv_stream);
+                                if let Some(sv_res) = sv_stream.get_result() {
+                                    if let Some(sv_ts) = sv_res.timestamps {
+                                        out.extend(align_text_with_anchors(
+                                            seg_start,
+                                            text,
+                                            &sv_res.tokens,
+                                            &sv_ts,
+                                            samples,
+                                        ));
+                                    } else {
+                                        out.extend(align_text_with_energy(seg_start, text, samples));
+                                    }
+                                } else {
+                                    out.extend(align_text_with_energy(seg_start, text, samples));
+                                }
+                            } else {
+                                out.extend(align_text_with_energy(seg_start, text, samples));
+                            }
+                        }
+                    }
+                }
+            } else if let Some(sv) = sensevoice {
+                let stream = sv.create_stream();
+                stream.accept_waveform(VAD_SAMPLE_RATE, samples);
+                sv.decode(&stream);
+                if let Some(res) = stream.get_result() {
+                    if let Some(timestamps) = res.timestamps {
+                        if !res.tokens.is_empty() {
+                            out.extend(build_lines_from_tokens(
+                                seg_start,
+                                &res.tokens,
+                                &timestamps,
+                                samples,
+                            ));
+                        }
                     }
                 }
             }
@@ -322,7 +430,6 @@ fn lower_process_priority() {
     unsafe extern "C" {
         fn setpriority(which: i32, who: u32, prio: i32) -> i32;
     }
-    // PRIO_PROCESS = 0; nice +10 keeps background ASR from competing with audio callbacks / UI.
     unsafe {
         let _ = setpriority(0, 0, 10);
     }
@@ -372,7 +479,7 @@ fn main() {
     };
 
     let paths = ModelPaths::in_dir(model_dir);
-    if !paths.is_complete() {
+    if !paths.any_model_complete() {
         let _ = write_event_sync(
             &mut out,
             &WorkerEvent::Error {

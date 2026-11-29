@@ -36,7 +36,11 @@ impl AsrService {
     }
 
     pub fn is_ready(&self) -> bool {
-        self.models.ready_paths().is_some()
+        self.models.any_ready()
+    }
+
+    pub fn is_model_ready(&self, model_id: &str) -> bool {
+        self.models.is_model_ready(model_id)
     }
 
     pub async fn shutdown(&self) {
@@ -48,6 +52,7 @@ impl AsrService {
     pub async fn transcribe_stream<F>(
         &self,
         source: AudioSourceHandle,
+        model: String,
         language: String,
         separate_vocals: bool,
         mut cancel_rx: watch::Receiver<bool>,
@@ -56,10 +61,11 @@ impl AsrService {
     where
         F: FnMut(JobUpdate),
     {
+        let model = models::normalize_model_id(&model).to_string();
         let paths = self
             .models
-            .ready_paths()
-            .ok_or_else(|| anyhow!("离线语音识别模型尚未下载"))?;
+            .ready_paths_for(&model)
+            .ok_or_else(|| anyhow!("所选离线语音识别模型尚未下载"))?;
         let cancel_flag = Arc::new(AtomicBool::new(*cancel_rx.borrow()));
         let cancel_watcher = {
             let flag = cancel_flag.clone();
@@ -81,6 +87,7 @@ impl AsrService {
         });
 
         let config = JobConfig {
+            model,
             language,
             separate_vocals,
             sample_rate: if separate_vocals {
@@ -125,8 +132,9 @@ mod e2e_tests {
         let audio_path = std::env::var("HAIKU_ASR_E2E_AUDIO").expect("HAIKU_ASR_E2E_AUDIO");
         let models_root = std::env::var("HAIKU_ASR_E2E_MODELS").expect("HAIKU_ASR_E2E_MODELS");
         let lang = std::env::var("HAIKU_ASR_E2E_LANG").unwrap_or_else(|_| "auto".into());
+        let model = std::env::var("HAIKU_ASR_E2E_MODEL").unwrap_or_else(|_| "sensevoice".into());
         let service = AsrService::new(PathBuf::from(models_root), reqwest::Client::new());
-        assert!(service.is_ready(), "models not ready");
+        assert!(service.is_model_ready(&model), "model {model} not ready");
 
         let source = AudioSourceHandle::LocalFile {
             path: PathBuf::from(audio_path),
@@ -137,7 +145,7 @@ mod e2e_tests {
         let mut first_partial = None;
         let mut lines = Vec::new();
         let ok = service
-            .transcribe_stream(source, lang, true, cancel_rx, |update| match update {
+            .transcribe_stream(source, model, lang, true, cancel_rx, |update| match update {
                 JobUpdate::Partial {
                     covered_secs,
                     lines: batch,

@@ -14,10 +14,17 @@ import {
 } from "../ui/SettingsControls";
 import {
   lyricsProviders,
+  type AsrModelId,
+  type AsrModelsStatus,
   type AsrModelStatus,
   type createSettings,
   type CustomLyricsProvider,
 } from "../state/settings";
+
+const aiModels: { value: AsrModelId; title: string }[] = [
+  { value: "sensevoice", title: "SenseVoice Small（轻量极速）" },
+  { value: "qwen3", title: "Qwen3-ASR 0.6B（高精度歌声）" },
+];
 
 const aiLanguages = [
   { value: "auto", title: "自动检测（中/英/日/韩/粤）" },
@@ -50,52 +57,63 @@ export function LyricsSettings(props: { settings: ReturnType<typeof createSettin
   const providers = () => lyricsProviders(settings());
   const editing = signal(false), id = signal(""), name = signal(""), url = signal("");
   const response = signal("text"), path = signal(""), headers = signal("{}"), error = signal("");
-  const asrModel = signal<AsrModelStatus | null>(null);
-  const asrBusy = signal(false);
+  const asrModels = signal<AsrModelsStatus | null>(null);
+  const asrBusyModel = signal<AsrModelId | null>(null);
   const asrError = signal("");
   let stopAsr: (() => void) | undefined;
   cleanup(() => stopAsr?.());
   effect(() => {
     const core = props.settings.core();
     if (!core || stopAsr) return;
-    asrModel.set(core.lyrics.asrModelStatus() as AsrModelStatus);
-    stopAsr = core.lyrics.onAsrModelChange(s => asrModel.set(s as AsrModelStatus));
+    asrModels.set(core.lyrics.asrModelStatus() as AsrModelsStatus);
+    stopAsr = core.lyrics.onAsrModelChange(s => asrModels.set(s as AsrModelsStatus));
   });
-  async function downloadModels() {
+  async function downloadModel(modelId: AsrModelId) {
     const core = props.settings.core();
-    if (!core || asrBusy()) return;
-    asrBusy.set(true); asrError.set("");
-    try { await core.lyrics.downloadAsrModels(); }
+    if (!core || asrBusyModel()) return;
+    asrBusyModel.set(modelId); asrError.set("");
+    try { await core.lyrics.downloadAsrModels(modelId); }
     catch (e) { asrError.set(String(e)); }
-    finally { asrBusy.set(false); }
+    finally { asrBusyModel.set(null); }
   }
   function cancelDownload() {
     props.settings.core()?.lyrics.cancelAsrModelDownload();
   }
-  async function deleteModels() {
+  async function deleteModel(modelId: AsrModelId) {
     const core = props.settings.core();
-    if (!core || asrBusy()) return;
-    asrBusy.set(true); asrError.set("");
-    try { await core.lyrics.deleteAsrModels(); }
+    if (!core || asrBusyModel()) return;
+    asrBusyModel.set(modelId); asrError.set("");
+    try { await core.lyrics.deleteAsrModels(modelId); }
     catch (e) { asrError.set(String(e)); }
-    finally { asrBusy.set(false); }
+    finally { asrBusyModel.set(null); }
   }
-  const modelReady = () => asrModel()?.status === "ready";
-  const modelDescription = () => {
-    const m = asrModel();
+  const statusOf = (modelId: AsrModelId): AsrModelStatus | null => asrModels()?.[modelId] ?? null;
+  const activeModelReady = () => statusOf(settings().aiLyricsModel)?.status === "ready";
+  const anyDownloading = () =>
+    statusOf("sensevoice")?.status === "downloading" || statusOf("qwen3")?.status === "downloading";
+  function modelDescription(modelId: AsrModelId) {
+    const m = statusOf(modelId);
     if (!m) return "正在检查本地模型状态…";
     if (m.status === "notDownloaded") {
-      return `按需下载约 ${formatMiB(m.downloadBytes)}（SenseVoice 多语种识别 + Spleeter 人声分离），下载后自动开启。`;
+      return modelId === "sensevoice"
+        ? `按需下载约 ${formatMiB(m.downloadBytes)}（中/英/日/韩/粤，约 30x 实时，原生逐字时间戳）。`
+        : `按需下载约 ${formatMiB(m.downloadBytes)}（30+ 语种及方言，歌声断句与完整度更高）。`;
     }
     if (m.status === "downloading") {
       const pct = m.totalBytes > 0 ? Math.min(100, Math.round((m.downloadedBytes / m.totalBytes) * 100)) : 0;
       return `${m.stage} · ${pct}%（${formatMiB(m.downloadedBytes)} / ${formatMiB(m.totalBytes)}）`;
     }
     if (m.status === "ready") {
-      return `已就绪 · 本地占用 ${formatMiB(m.sizeBytes)}（完全离线运行，空闲自动释放内存）`;
+      if (modelId === "qwen3") {
+        const hybrid = statusOf("sensevoice")?.status === "ready";
+        return hybrid
+          ? `已就绪 · 占用 ${formatMiB(m.sizeBytes)}（已启用 SenseVoice 声学锚点逐字对齐）`
+          : `已就绪 · 占用 ${formatMiB(m.sizeBytes)}（能量包络逐字对齐；同时下载 SenseVoice 可获得声学级逐字精度）`;
+      }
+      return `已就绪 · 占用 ${formatMiB(m.sizeBytes)}（离线运行，空闲自动释放内存）`;
     }
     return `下载失败：${m.message}`;
-  };
+  }
   const custom = (key: string) => settings().lyricsCustomProviders.find(p => p.id === key);
   function edit(provider?: CustomLyricsProvider) {
     id.set(provider?.id ?? ""); name.set(provider?.name ?? "");
@@ -204,25 +222,49 @@ export function LyricsSettings(props: { settings: ReturnType<typeof createSettin
     </If>
     <SettingSection title="本地歌词生成">
       <SettingSwitchRow label="无歌词时自动生成逐字歌词"
-        description="仅在本地、来源插件与远端均未找到同步歌词时触发，直接复用当前音频流离线识别。"
-        disabled={!modelReady()}
-        checked={modelReady() && settings().aiLyricsEnabled}
+        description={activeModelReady()
+          ? "仅在本地、来源插件与远端均未找到同步歌词时触发，直接复用当前音频流离线识别。"
+          : "请先在下方下载当前所选识别模型；首次下载完成后将自动开启。"}
+        disabled={!activeModelReady()}
+        checked={activeModelReady() && settings().aiLyricsEnabled}
         onChange={aiLyricsEnabled => void props.settings.update({ aiLyricsEnabled })} />
-      <SettingRow divider title="离线识别模型" description={modelDescription()}>
-        <If when={asrModel()?.status === "notDownloaded"}>
-          <Button label="下载模型" variant="primary" size="sm" loading={asrBusy()}
-            onPress={() => void downloadModels()} />
+      <SettingSelectRow divider label="识别模型" value={settings().aiLyricsModel}
+        items={aiModels}
+        onChange={aiLyricsModel => void props.settings.update({ aiLyricsModel })} />
+      <SettingRow divider title="SenseVoice Small（轻量模型）" description={modelDescription("sensevoice")}>
+        <If when={statusOf("sensevoice")?.status === "notDownloaded"}>
+          <Button label="下载模型" variant={settings().aiLyricsModel === "sensevoice" ? "primary" : "secondary"}
+            size="sm" disabled={anyDownloading()} loading={asrBusyModel() === "sensevoice"}
+            onPress={() => void downloadModel("sensevoice")} />
         </If>
-        <If when={asrModel()?.status === "downloading"}>
+        <If when={statusOf("sensevoice")?.status === "downloading"}>
           <Button label="取消" size="sm" onPress={cancelDownload} />
         </If>
-        <If when={asrModel()?.status === "failed"}>
-          <Button label="重试" variant="primary" size="sm" loading={asrBusy()}
-            onPress={() => void downloadModels()} />
+        <If when={statusOf("sensevoice")?.status === "failed"}>
+          <Button label="重试" variant="primary" size="sm" disabled={anyDownloading()}
+            loading={asrBusyModel() === "sensevoice"} onPress={() => void downloadModel("sensevoice")} />
         </If>
-        <If when={asrModel()?.status === "ready"}>
-          <Button label="删除模型" variant="destructive" size="sm" loading={asrBusy()}
-            onPress={() => void deleteModels()} />
+        <If when={statusOf("sensevoice")?.status === "ready"}>
+          <Button label="删除模型" variant="destructive" size="sm" disabled={anyDownloading()}
+            loading={asrBusyModel() === "sensevoice"} onPress={() => void deleteModel("sensevoice")} />
+        </If>
+      </SettingRow>
+      <SettingRow divider title="Qwen3-ASR 0.6B（高精度模型）" description={modelDescription("qwen3")}>
+        <If when={statusOf("qwen3")?.status === "notDownloaded"}>
+          <Button label="下载模型" variant={settings().aiLyricsModel === "qwen3" ? "primary" : "secondary"}
+            size="sm" disabled={anyDownloading()} loading={asrBusyModel() === "qwen3"}
+            onPress={() => void downloadModel("qwen3")} />
+        </If>
+        <If when={statusOf("qwen3")?.status === "downloading"}>
+          <Button label="取消" size="sm" onPress={cancelDownload} />
+        </If>
+        <If when={statusOf("qwen3")?.status === "failed"}>
+          <Button label="重试" variant="primary" size="sm" disabled={anyDownloading()}
+            loading={asrBusyModel() === "qwen3"} onPress={() => void downloadModel("qwen3")} />
+        </If>
+        <If when={statusOf("qwen3")?.status === "ready"}>
+          <Button label="删除模型" variant="destructive" size="sm" disabled={anyDownloading()}
+            loading={asrBusyModel() === "qwen3"} onPress={() => void deleteModel("qwen3")} />
         </If>
       </SettingRow>
       <If when={!!asrError()}>

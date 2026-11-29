@@ -21,10 +21,11 @@ use tokio::{
 };
 
 const IDLE_SHUTDOWN_TTL: Duration = Duration::from_secs(60);
-const PER_CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
+const PER_CHUNK_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug)]
 pub struct JobConfig {
+    pub model: String,
     pub language: String,
     pub separate_vocals: bool,
     pub sample_rate: u32,
@@ -243,6 +244,7 @@ impl WorkerSupervisor {
         let worker = guard.as_mut().unwrap();
         let start = StartJobRequest {
             job_id,
+            model: config.model,
             language: config.language,
             separate_vocals: config.separate_vocals,
             sample_rate: config.sample_rate,

@@ -25,6 +25,7 @@ pub struct Options {
     pub lyrics_providers_disabled: Vec<String>,
     pub lyrics_custom_providers: Vec<providers::Custom>,
     pub ai_lyrics_enabled: bool,
+    pub ai_lyrics_model: String,
     pub ai_lyrics_separate_vocals: bool,
     pub ai_lyrics_language: String,
 }
@@ -37,6 +38,7 @@ impl Default for Options {
             lyrics_providers_disabled: vec!["lyricsplus".into()],
             lyrics_custom_providers: vec![],
             ai_lyrics_enabled: false,
+            ai_lyrics_model: "sensevoice".into(),
             ai_lyrics_separate_vocals: true,
             ai_lyrics_language: "auto".into(),
         }

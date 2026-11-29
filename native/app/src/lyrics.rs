@@ -103,7 +103,14 @@ pub(crate) async fn run_ai_lyrics(
     lyrics_generation: u64,
     options: Options,
 ) {
-    if !asr.is_ready() || service.current_generation() != lyrics_generation {
+    let effective_model = if asr.is_model_ready(&options.ai_lyrics_model) {
+        options.ai_lyrics_model.clone()
+    } else if let Some(fallback) = asr.models().first_ready_model() {
+        fallback.to_string()
+    } else {
+        return;
+    };
+    if service.current_generation() != lyrics_generation {
         return;
     }
 
@@ -170,6 +177,7 @@ pub(crate) async fn run_ai_lyrics(
     let result = asr
         .transcribe_stream(
             source,
+            effective_model,
             options.ai_lyrics_language.clone(),
             options.ai_lyrics_separate_vocals,
             cancel_rx,
@@ -331,17 +339,26 @@ impl LyricsService {
             listeners.0.borrow_mut().remove(&id);
         })
     }
-    /// Download and verify offline ASR models; automatically enables local AI lyrics on success.
-    pub async fn download_asr_models(this: Instance<Self>) -> Result<bool, JsError> {
+    /// Download and verify an offline ASR model (`"sensevoice"` or `"qwen3"`);
+    /// automatically selects it and enables local AI lyrics on success.
+    pub async fn download_asr_models(
+        this: Instance<Self>,
+        model_id: String,
+    ) -> Result<bool, JsError> {
+        let model_id = haiku_asr::models::normalize_model_id(&model_id).to_string();
         let (asr, settings) = this.with(|s| (s.bridge.asr.clone(), s.settings.clone()));
-        let ready = background(async move { asr.models().download().await })
+        let dl_id = model_id.clone();
+        let ready = background(async move { asr.models().download(&dl_id).await })
             .await
             .map_err(|e| JsError::Error(e.to_string()))?
             .map_err(|e| JsError::Error(e.to_string()))?;
         if ready {
             let _ = SettingsService::update(
                 settings,
-                serde_json::json!({ "aiLyricsEnabled": true }),
+                serde_json::json!({
+                    "aiLyricsModel": model_id,
+                    "aiLyricsEnabled": true,
+                }),
             )
             .await;
         }
@@ -351,21 +368,44 @@ impl LyricsService {
     pub fn cancel_asr_model_download(&self) {
         self.bridge.asr.models().cancel_download();
     }
-    /// Stop worker, delete local ASR models from disk, and disable automatic AI lyrics fallback.
-    pub async fn delete_asr_models(this: Instance<Self>) -> Result<(), JsError> {
-        let (asr, settings) = this.with(|s| (s.bridge.asr.clone(), s.settings.clone()));
-        background(async move {
+    /// Stop worker and delete one local ASR model (`"sensevoice"` or `"qwen3"`).
+    /// Falls back to another installed model if available; otherwise disables auto generation.
+    pub async fn delete_asr_models(this: Instance<Self>, model_id: String) -> Result<(), JsError> {
+        let model_id = haiku_asr::models::normalize_model_id(&model_id).to_string();
+        let (asr, settings, active_model) = this.with(|s| {
+            (
+                s.bridge.asr.clone(),
+                s.settings.clone(),
+                s.bridge.settings.with_untracked(|st| st.ai_lyrics_model.clone()),
+            )
+        });
+        let del_id = model_id.clone();
+        let remaining = background(async move {
             asr.shutdown().await;
-            asr.models().delete()
+            asr.models().delete(&del_id).map_err(|e| e.to_string())?;
+            Ok::<_, String>(asr.models().first_ready_model())
         })
         .await
         .map_err(|e| JsError::Error(e.to_string()))?
-        .map_err(|e| JsError::Error(e.to_string()))?;
-        let _ = SettingsService::update(
-            settings,
-            serde_json::json!({ "aiLyricsEnabled": false }),
-        )
-        .await;
+        .map_err(JsError::Error)?;
+
+        match remaining {
+            Some(next_model) if active_model == model_id => {
+                let _ = SettingsService::update(
+                    settings,
+                    serde_json::json!({ "aiLyricsModel": next_model }),
+                )
+                .await;
+            }
+            None => {
+                let _ = SettingsService::update(
+                    settings,
+                    serde_json::json!({ "aiLyricsEnabled": false }),
+                )
+                .await;
+            }
+            _ => {}
+        }
         Ok(())
     }
     /// Manually trigger local streaming word-level lyric generation for the current track.
@@ -526,7 +566,7 @@ impl LyricsService {
                 let needs_ai = snap.generation == generation
                     && snap.lyrics.as_ref().is_none_or(|l| !l.synced)
                     && o.ai_lyrics_enabled
-                    && asr.is_ready();
+                    && asr.is_model_ready(&o.ai_lyrics_model);
                 if needs_ai {
                     run_ai_lyrics(service, asr, audio, logs, t, playback_gen, generation, o).await;
                 }

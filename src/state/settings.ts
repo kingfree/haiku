@@ -26,7 +26,7 @@ export interface SettingsSnapshot {
   mediaCacheEnabled: boolean; mediaCacheMaxBytes: number;
   lyricsAutoSearch: boolean; lyricsProviderOrder: string[]; lyricsProvidersDisabled: string[];
   lyricsCustomProviders: CustomLyricsProvider[];
-  aiLyricsEnabled: boolean; aiLyricsSeparateVocals: boolean; aiLyricsLanguage: string;
+  aiLyricsEnabled: boolean; aiLyricsModel: AsrModelId; aiLyricsSeparateVocals: boolean; aiLyricsLanguage: string;
   scrapersDisabled?: string[]; scraperOrder?: string[]; scrapeUseMusicPlugins?: boolean;
   scrapeMode?: "missing" | "replace";
   developerMode?: boolean;
@@ -37,11 +37,16 @@ export interface CustomLyricsProvider {
   id: string; name: string; urlTemplate: string; responseType: string;
   jsonPath: string; headers: Record<string, string>;
 }
+export type AsrModelId = "sensevoice" | "qwen3";
 export type AsrModelStatus =
   | { status: "notDownloaded"; downloadBytes: number }
   | { status: "downloading"; downloadedBytes: number; totalBytes: number; stage: string }
   | { status: "ready"; sizeBytes: number }
   | { status: "failed"; message: string };
+export interface AsrModelsStatus {
+  sensevoice: AsrModelStatus;
+  qwen3: AsrModelStatus;
+}
 export function withLyricsDefaults(settings: SettingsSnapshot): SettingsSnapshot {
   return {
     ...settings,
@@ -50,6 +55,7 @@ export function withLyricsDefaults(settings: SettingsSnapshot): SettingsSnapshot
     lyricsProvidersDisabled: settings.lyricsProvidersDisabled ?? ["lyricsplus"],
     lyricsCustomProviders: settings.lyricsCustomProviders ?? [],
     aiLyricsEnabled: settings.aiLyricsEnabled ?? false,
+    aiLyricsModel: settings.aiLyricsModel === "qwen3" ? "qwen3" : "sensevoice",
     aiLyricsSeparateVocals: settings.aiLyricsSeparateVocals ?? true,
     aiLyricsLanguage: settings.aiLyricsLanguage ?? "auto",
   };

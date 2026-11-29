@@ -21,6 +21,9 @@ const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct StartJobRequest {
     pub job_id: u64,
+    /// `"sensevoice"` | `"qwen3"`
+    #[serde(default = "default_model")]
+    pub model: String,
     /// `"auto"` | `"zh"` | `"en"` | `"ja"` | `"ko"` | `"yue"`
     pub language: String,
     pub separate_vocals: bool,
@@ -30,6 +33,10 @@ pub struct StartJobRequest {
     pub vad_threshold: f32,
     #[serde(default = "default_min_silence_ms")]
     pub min_silence_ms: u32,
+}
+
+fn default_model() -> String {
+    crate::models::MODEL_SENSEVOICE.into()
 }
 
 fn default_vad_threshold() -> f32 {

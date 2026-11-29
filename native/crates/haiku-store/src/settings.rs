@@ -54,6 +54,7 @@ pub struct Settings {
     pub menubar_lyric_highlight: String,
     pub notification_lyrics: bool,
     pub ai_lyrics_enabled: bool,
+    pub ai_lyrics_model: String,
     pub ai_lyrics_separate_vocals: bool,
     pub ai_lyrics_language: String,
     pub playlists_view_mode: String,
@@ -100,6 +101,7 @@ impl Default for Settings {
             menubar_lyric_highlight: "system".into(),
             notification_lyrics: false,
             ai_lyrics_enabled: false,
+            ai_lyrics_model: "sensevoice".into(),
             ai_lyrics_separate_vocals: true,
             ai_lyrics_language: "auto".into(),
             playlists_view_mode: "grid".into(),
@@ -153,6 +155,9 @@ impl Settings {
             && self.menubar_lyric_highlight.starts_with('#')
             && self.menubar_lyric_highlight.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)) {
             self.menubar_lyric_highlight = "system".into();
+        }
+        if !["sensevoice", "qwen3"].contains(&self.ai_lyrics_model.as_str()) {
+            self.ai_lyrics_model = "sensevoice".into();
         }
         if !["auto", "zh", "en", "ja", "ko", "yue"].contains(&self.ai_lyrics_language.as_str()) {
             self.ai_lyrics_language = "auto".into();
