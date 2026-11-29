@@ -5,13 +5,16 @@ pub fn initialize() {
     #[cfg(target_os = "linux")]
     {
         gtk_controls::hide_system_window_controls();
-        // GTK is up: child processes (browsers, file managers) get the session's own backend.
-        // Naming the constructor keeps its object file in the link.
+        // Naming the constructor keeps its object file in the link. `GDK_BACKEND` stays set:
+        // this may run before GTK starts (and on another thread than GTK's).
         std::hint::black_box(xwayland::PREFER_X11);
-        if xwayland::FORCED.load(std::sync::atomic::Ordering::Relaxed) {
-            // SAFETY: the engine is single-threaded here; nothing reads the environment concurrently.
-            unsafe { std::env::remove_var("GDK_BACKEND") };
-        }
+        log::info!(
+            "Linux display: GDK_BACKEND={:?} (set by Haiku: {}), WAYLAND_DISPLAY={:?}, DISPLAY={:?}",
+            std::env::var_os("GDK_BACKEND"),
+            xwayland::FORCED.load(std::sync::atomic::Ordering::Relaxed),
+            std::env::var_os("WAYLAND_DISPLAY"),
+            std::env::var_os("DISPLAY"),
+        );
     }
 }
 

@@ -1,7 +1,8 @@
 //! Linux: what GTK 4 has no API for, done on the desktop lyrics window itself.
 //!
 //! - **X11** (also Wayland sessions: `mod.rs` runs the app on XWayland there, since GNOME's
-//!   compositor lets no Wayland client stay above other windows): above the other windows,
+//!   compositor lets no Wayland client stay above other windows; `GDK_BACKEND=x11` is set
+//!   before `main` and left set): above the other windows,
 //!   on every workspace, out of the taskbar and the pager (EWMH `_NET_WM_STATE`, asserted
 //!   again every few seconds, as window managers drop it on some remaps), and where the user
 //!   left it (GTK 4 neither places a window nor tells where it is). Xlib comes from GTK's
@@ -169,6 +170,7 @@ struct Job {
     ticks: u32,
     /// The input region applied: `Some(locked)`.
     region: Option<bool>,
+    logged: bool,
 }
 
 static JOB: Mutex<Option<Job>> = Mutex::new(None);
@@ -185,7 +187,7 @@ pub(super) fn attach(title: &str, path: PathBuf) {
     let Ok(title) = CString::new(title) else { return };
     let mut job = JOB.lock().unwrap();
     let running = job.is_some();
-    *job = Some(Job { title, path, saved, applied: false, missing: 0, ticks: 0, region: None });
+    *job = Some(Job { title, path, saved, applied: false, missing: 0, ticks: 0, region: None, logged: false });
     if !running {
         // SAFETY: g_timeout_add is thread-safe; `tick` ignores its data.
         unsafe { g_timeout_add(100, tick, std::ptr::null_mut()) };
@@ -251,11 +253,18 @@ extern "C" fn tick(_: *mut c_void) -> c_int {
             }
         }
         let kind = g_type_name_from_instance(surface);
-        if kind.is_null() || CStr::from_ptr(kind) != c"GdkX11Surface" {
-            job.applied = true;
-            return 1;
+        let x11 = !kind.is_null() && CStr::from_ptr(kind) == c"GdkX11Surface";
+        let xlib = if x11 { Xlib::get() } else { None };
+        if !job.applied && !job.logged {
+            job.logged = true;
+            let name = if kind.is_null() { "?".into() } else { CStr::from_ptr(kind).to_string_lossy() };
+            if xlib.is_some() {
+                log::info!("Desktop lyrics: {name}, keeping it above other windows");
+            } else {
+                log::warn!("Desktop lyrics: {name}, the compositor decides its stacking (X11 symbols: {})", x11);
+            }
         }
-        let Some(x) = Xlib::get() else {
+        let Some(x) = xlib else {
             job.applied = true;
             return 1;
         };
