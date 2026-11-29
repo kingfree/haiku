@@ -197,6 +197,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs
                         temp.write_all(&serde_json::to_vec(&next)?)?;
                         temp.as_file().sync_all()?;
                         temp.persist(path)?;
+                        #[cfg(unix)]
                         std::fs::File::open(parent)?.sync_all()?;
                         Ok(())
                     };

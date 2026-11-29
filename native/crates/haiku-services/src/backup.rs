@@ -512,7 +512,10 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     temp.write_all(bytes).map_err(err)?;
     temp.as_file().sync_all().map_err(err)?;
     temp.persist(path).map_err(|e| err(e.error))?;
-    fs::File::open(parent).map_err(err)?.sync_all().map_err(err)
+    // Windows cannot open directories as files (os error 5); NTFS rename is already durable.
+    #[cfg(unix)]
+    fs::File::open(parent).map_err(err)?.sync_all().map_err(err)?;
+    Ok(())
 }
 fn reject_symlinks(root: &Path, relative: &Path) -> Result<()> {
     let mut path = root.to_owned();

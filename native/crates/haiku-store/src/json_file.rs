@@ -21,5 +21,8 @@ pub fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), std::io::Error>
     temp.flush()?;
     temp.as_file().sync_all()?;
     temp.persist(path).map_err(|e| e.error)?;
-    std::fs::File::open(parent)?.sync_all()
+    // Windows cannot open directories as files (os error 5); NTFS rename is already durable.
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(())
 }

@@ -89,6 +89,7 @@ pub(crate) fn write_private(path: &Path, value: &impl Serialize) -> Result<()> {
     temp.flush()?;
     temp.as_file().sync_all()?;
     temp.persist(path).map_err(|e| e.error)?;
+    #[cfg(unix)]
     std::fs::File::open(path.parent().unwrap())?.sync_all()?;
     Ok(())
 }
