@@ -107,8 +107,11 @@ fn attributes(locked: bool) -> WindowAttributes {
     a.transparent = Some(true);
     a.shadow = Some(false);
     // Linux: the input region passes the pointer through all but the unlock button.
-    let through = locked && !cfg!(target_os = "linux");
-    a.pointer_events = Some(if through { WindowPointerEvents::None } else { WindowPointerEvents::Auto });
+    // Windows: `content` switches it as the cursor reaches the unlock button.
+    if !cfg!(target_os = "windows") {
+        let through = locked && !cfg!(target_os = "linux");
+        a.pointer_events = Some(if through { WindowPointerEvents::None } else { WindowPointerEvents::Auto });
+    }
     a
 }
 
@@ -255,6 +258,34 @@ fn content(bridge: Rc<CoreBridge>, p: Rc<crate::presentation::Presentation>, set
             }
         });
     }
+    // A click-through window hears no pointer on Windows: poll the cursor, and take the pointer
+    // only while it is over the unlock button so the rest of the lyrics stay click-through.
+    #[cfg(target_os = "windows")]
+    {
+        let grab = signal(false);
+        let poll = win.clone();
+        spawn(async move {
+            loop {
+                timer(Duration::from_millis(100)).await;
+                let (now, at_button) = windows_pointer(&poll);
+                if over.get_untracked() != now {
+                    over.set(now);
+                }
+                if grab.get_untracked() != at_button {
+                    grab.set(at_button);
+                }
+            }
+        });
+        let win = win.clone();
+        effect(move || {
+            let through = lines.with(|l| l.locked) && !grab.get();
+            let mut a = WindowAttributes::default();
+            a.pointer_events = Some(if through { WindowPointerEvents::None } else { WindowPointerEvents::Auto });
+            win.set(a);
+        });
+    }
+    // Windows may miss the leave once the window turns click-through again: trust the poll.
+    let near = move || if cfg!(target_os = "windows") { over.get() } else { hovered.get() || over.get() };
     let style = move || lines.with(|l| l.style.clone());
     view()
         .size_full()
@@ -271,7 +302,7 @@ fn content(bridge: Rc<CoreBridge>, p: Rc<crate::presentation::Presentation>, set
                     let (bridge, settings) = (bridge.clone(), settings.clone());
                     move || toolbar(bridge.clone(), settings.clone(), lines)
                 }))
-                .child(when(move || (hovered.get() || over.get()) && lines.with(|l| l.locked), {
+                .child(when(move || near() && lines.with(|l| l.locked), {
                     let (bridge, settings) = (bridge.clone(), settings.clone());
                     move || {
                         let (bridge, settings) = (bridge.clone(), settings.clone());
@@ -351,6 +382,34 @@ fn toolbar(bridge: Rc<CoreBridge>, settings: Instance<SettingsService>, lines: M
 }
 
 /// The controls' black capsule: it reads over any desktop, as the lyrics' halo does.
+/// Whether the cursor is over the window, and over the unlock button's spot (top strip, centered).
+#[cfg(target_os = "windows")]
+fn windows_pointer(win: &WindowRef) -> (bool, bool) {
+    #[repr(C)]
+    struct Pt {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetCursorPos(point: *mut Pt) -> i32;
+    }
+    let Some(state) = win.state().filter(|s| s.visible) else { return (false, false) };
+    let mut p = Pt { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut p) } == 0 {
+        return (false, false);
+    }
+    // The cursor is in device pixels; the bounds are in points.
+    let scale = state.scale_factor.max(0.5);
+    let (x, y) = (p.x as f32 / scale, p.y as f32 / scale);
+    let b = state.content_bounds;
+    let (left, top) = (b.origin.x.0, b.origin.y.0);
+    let (w, h) = (b.size.width.0, b.size.height.0);
+    let inside = x >= left && x < left + w && y >= top && y < top + h;
+    let at_button = inside && y < top + layout::TOP as f32 && (x - (left + w / 2.)).abs() < 40.;
+    (inside, at_button)
+}
+
 fn pill() -> nsh_core::element::View {
     view()
         .flex_row()

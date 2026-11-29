@@ -307,6 +307,8 @@ export function AppShell(props: {
     },
   };
   const hasSources = () => !!pageSource.current()?.items().length;
+  const sourceChip = () => <SourceChip items={pageSource.current()!.items()} value={pageSource.current()!.value()}
+    disabled={navigationBlocked()} onChange={(value)=>pageSource.current()?.select(value)} />;
   const navigationBar = () => <NavigationBar floating={floatingNavigation} scrolled={contentScrolled()} backdrop={contentBackdrop()} offset={contentOffset()}>
     <IconButton navigation testID="nav-back" icon="left" label="后退" hint={`后退 · ${keymap.label(binding("navigateBack",shortcuts.back))}`}
       disabled={!nav.canBack() || navigationBlocked()} onPress={goBack} />
@@ -315,11 +317,10 @@ export function AppShell(props: {
     <View class="shrink min-w-0 flex-row" style={{ width: token("navigation-search-width") }}>
       <CommandTrigger class="flex-1" shortcut={keymap.label(binding("openCommandPalette",shortcuts.commands))} onPress={showCommands} />
     </View>
+    {/* Off macOS the window's own controls take the top right: the chip follows the search field. */}
+    <If when={!floatingNavigation && hasSources()}>{sourceChip()}</If>
     <View class="flex-1" />
-    <If when={hasSources()}>
-      <SourceChip items={pageSource.current()!.items()} value={pageSource.current()!.value()}
-        disabled={navigationBlocked()} onChange={(value)=>pageSource.current()?.select(value)} />
-    </If>
+    <If when={floatingNavigation && hasSources()}>{sourceChip()}</If>
     {/* Hidden title bar without system controls (Linux): our own sit in the window's corner,
         12pt from its top and right edges, level with the sidebar's first row. */}
     <If when={drawsWindowControls()}>
