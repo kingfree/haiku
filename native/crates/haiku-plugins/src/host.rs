@@ -376,15 +376,16 @@ impl Host {
                             "Expanded package exceeds 50MiB",
                         ));
                     }
-                    out.insert(
-                        entry
-                            .path()
-                            .strip_prefix(root)
-                            .unwrap()
-                            .to_string_lossy()
-                            .into_owned(),
-                        std::fs::read(entry.path())?,
-                    );
+                    // Package names use '/' on every platform; Windows paths would yield '\'.
+                    let path = entry.path();
+                    let name = path
+                        .strip_prefix(root)
+                        .unwrap()
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    out.insert(name, std::fs::read(&path)?);
                 }
             }
             Ok(())
