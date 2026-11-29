@@ -286,6 +286,7 @@ pub fn NowPlaying(props: NowPlayingProps, cx: Scope<NowPlayingEvent>) -> impl In
                         .pr(px(24.))
                         .flex_row().items_center().window_drag(true)
                         .child(close_on_dark(close)))
+                    .child(when(|| cfg!(target_os = "linux"), crate::player_controls::now_playing_window_controls))
                     .child(when(move || track.with(Option::is_none), || view().flex_1().items_center().justify_center()
                         .child(text("还没有正在播放的音乐").text_color(move || theme().color("now-playing-muted").unwrap()))))
                     .child(when(move || track.with(Option::is_some), { let p = p.clone(); move || view().test_id("now-playing-columns").flex_1().min_h_0().flex_row()

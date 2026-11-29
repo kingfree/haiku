@@ -1,13 +1,12 @@
-import { colorScheme, Image, Text, View } from "nsh";
-const illustration = "asset:/ui/illustrations/listening.svg";
-const darkIllustration = "asset:/ui/illustrations/listening-dark.svg";
+import { Text, View } from "nsh";
 import { Button } from "./Button";
+/** Text-only empty state, nudged slightly above center so it reads as optically centered. */
 export function EmptyState(props: { title: string; description: string; action?: { label: string; onPress: () => void } }) {
-  return <View class="flex-1 items-center justify-center gap-2 pl-(--content-inset-left) pr-(--content-inset-right) py-6">
-    <Image src={colorScheme() === "dark" ? darkIllustration : illustration}
-      class="h-36 w-50 mb-2" style={{ objectFit: "contain" }} />
-    <Text role="header" class="text-xl font-semibold text-foreground">{props.title}</Text>
-    <Text class="max-w-96 text-center text-sm text-muted-foreground">{props.description}</Text>
-    {props.action && <Button label={props.action.label} onPress={props.action.onPress} />}
+  return <View class="flex-1 items-center justify-center pl-(--content-inset-left) pr-(--content-inset-right) pt-6 pb-16">
+    <View class="max-w-80 items-center gap-2">
+      <Text role="header" class="text-lg font-semibold text-foreground text-center">{props.title}</Text>
+      <Text class="text-center text-sm leading-relaxed text-muted-foreground">{props.description}</Text>
+    </View>
+    {props.action && <Button class="mt-5 px-4" label={props.action.label} onPress={props.action.onPress} />}
   </View>;
 }

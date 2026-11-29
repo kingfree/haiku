@@ -29,6 +29,12 @@ fn icon_markup(name: &str) -> &'static str {
         "close" => include_str!("../../../assets/icons/xmark.svg"),
         "trash" => include_str!("../../../assets/icons/trash.svg"),
         "music" => include_str!("../../../assets/icons/music-double-note.svg"),
+        "minimize" => include_str!("../../../assets/icons/minus.svg"),
+        "maximize" => include_str!("../../../assets/icons/square.svg"),
+        "heart" => include_str!("../../../assets/icons/heart.svg"),
+        "heart-filled" => include_str!("../../../assets/icons/heart-filled.svg"),
+        "lock" => include_str!("../../../assets/icons/lock.svg"),
+        "unlock" => include_str!("../../../assets/icons/unlock.svg"),
         _ => include_str!("../../../assets/icons/play.svg"),
     }
 }
@@ -133,6 +139,26 @@ pub(crate) fn close_on_dark(on_press: impl Fn() + 'static) -> ButtonElement {
     now_playing_control("收起正在播放 · Esc", "down", 36., 20., false)
         .accessibility_label("收起正在播放")
         .on_press(on_press)
+}
+
+/// Linux window buttons over Now Playing, which covers the shell's own (`WindowControls` in
+/// `src/ui/Chrome.tsx`): the same 28pt targets, 4pt gap and 12pt corner inset, so they stay put
+/// when Now Playing opens. Close hides the window, as the shell's close does.
+pub(crate) fn now_playing_window_controls() -> impl IntoElement {
+    use nsh_core::desktop::WindowMode;
+    let win = nsh_core::element::desktop::current_window();
+    let maximized = {
+        let win = win.clone();
+        std::rc::Rc::new(move || win.state().is_some_and(|s| s.mode == WindowMode::Maximized))
+    };
+    let (minimize, mode, close) = (win.clone(), win.clone(), win);
+    let label = maximized.clone();
+    view().absolute().top(px(12.)).right(px(12.)).flex_row().items_center().gap_1()
+        .child(now_playing_control("最小化", "minimize", 28., 16., false).on_press(move || minimize.minimize()))
+        .child(now_playing_control(move || -> SharedString { if label() { "还原".into() } else { "最大化".into() } },
+            "maximize", 28., 12., false)
+            .on_press(move || mode.set_mode(if maximized() { WindowMode::Normal } else { WindowMode::Maximized })))
+        .child(now_playing_control("关闭", "close", 28., 16., false).on_press(move || close.hide()))
 }
 
 /// Reference sizes and foregrounds for immersive transport and metadata actions.
