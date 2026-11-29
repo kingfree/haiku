@@ -149,9 +149,10 @@ pub fn PlayerDock(cx: Scope<PlayerDockEvent>) -> impl IntoElement {
             .child(volume)
             .child(queue))
 }
-/// Desktop lyrics are a macOS-only surface; the toggle shares the shortcut's settings path.
+/// Desktop lyrics are a desktop surface (an AppKit panel on macOS, an overlay window of the
+/// app's elsewhere); the toggle shares the shortcut's settings path.
 fn desktop_lyrics_toggle(bridge: std::rc::Rc<crate::core::CoreBridge>) -> Option<nsh_base::ButtonElement> {
-    if !cfg!(target_os = "macos") {
+    if !nsh_core::element::os().is_desktop() {
         return None;
     }
     let settings = bridge.settings;

@@ -31,6 +31,9 @@ fn icon_markup(name: &str) -> &'static str {
         "music" => include_str!("../../../assets/icons/music-double-note.svg"),
         "minimize" => include_str!("../../../assets/icons/minus.svg"),
         "maximize" => include_str!("../../../assets/icons/square.svg"),
+        "heart" => include_str!("../../../assets/icons/heart.svg"),
+        "heart-filled" => include_str!("../../../assets/icons/heart-filled.svg"),
+        "lock" => include_str!("../../../assets/icons/lock.svg"),
         _ => include_str!("../../../assets/icons/play.svg"),
     }
 }

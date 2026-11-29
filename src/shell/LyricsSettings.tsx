@@ -1,4 +1,5 @@
 import { platform, signal, Text, token, View } from "nsh";
+import { isAvailable as desktopAvailable } from "nsh/desktop";
 import { DesktopLyricsSettings } from "./DesktopLyricsSettings";
 import { Button } from "../ui/Button";
 import { ColorPickerButton, ColorPresets } from "../ui/ColorControls";
@@ -91,7 +92,7 @@ export function LyricsSettings(props: { settings: ReturnType<typeof createSettin
         </SettingRow>
       </SettingSection>
     </If>
-    <If when={platform.os === "macos"}><DesktopLyricsSettings settings={props.settings} /></If>
+    <If when={desktopAvailable}><DesktopLyricsSettings settings={props.settings} /></If>
     <SettingSection title="远端歌词" action={<Button label="添加 HTTP 来源" size="sm" variant="ghost" onPress={() => edit()} />}>
       <SettingSwitchRow label="自动查找远端歌词" description="本地文件与音乐来源优先；远端按以下顺序查找，逐字歌词优先。"
         checked={settings().lyricsAutoSearch}

@@ -17,6 +17,10 @@ mod menubar;
 mod desktop_lyrics;
 #[cfg(target_os = "macos")]
 mod app_icon;
+#[cfg(not(target_os = "macos"))]
+mod desktop_lyrics_window;
+#[cfg(target_os = "linux")]
+mod x11_overlay;
 pub(crate) fn initialize_media(
     bridge: std::rc::Rc<crate::core::CoreBridge>,
     settings: nsh_core::prelude::Instance<crate::settings::SettingsService>,
@@ -28,11 +32,13 @@ pub(crate) fn initialize_media(
         media::initialize(bridge, settings, native);
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (bridge, settings, native);
+    desktop_lyrics_window::initialize(bridge, settings, native);
 }
 pub(crate) fn clear_media() {
     #[cfg(target_os = "macos")]
     {haiku_macos::system::shutdown_async();haiku_macos::desktop_lyrics_api::hide();}
+    #[cfg(not(target_os = "macos"))]
+    desktop_lyrics_window::hide();
 }
 
 /// Install the Core durability barrier even when no media session has ever existed.
