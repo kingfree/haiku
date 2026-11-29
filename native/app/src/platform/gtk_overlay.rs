@@ -74,6 +74,7 @@ unsafe extern "C" {
 #[link(name = "gobject-2.0")]
 unsafe extern "C" {
     fn g_type_name_from_instance(instance: *mut c_void) -> *const c_char;
+    fn g_type_check_instance_is_a(instance: *mut c_void, iface_type: usize) -> c_int;
     fn g_object_unref(object: *mut c_void);
 }
 #[link(name = "glib-2.0")]
@@ -90,6 +91,13 @@ unsafe fn sym<T>(name: &CStr) -> Option<T> {
     // symbol's C signature as `T`, a function pointer.
     let p = unsafe { dlsym(std::ptr::null_mut(), name.as_ptr()) };
     (!p.is_null()).then(|| unsafe { std::mem::transmute_copy(&p) })
+}
+
+/// `surface` is a `GdkX11Surface` (any subclass). GTK built without X11 has no such type.
+unsafe fn is_x11(surface: *mut c_void) -> bool {
+    // SAFETY: `gdk_x11_surface_get_type` takes nothing and returns a GType.
+    let get_type: Option<unsafe extern "C" fn() -> usize> = unsafe { sym(c"gdk_x11_surface_get_type") };
+    get_type.is_some_and(|t| unsafe { g_type_check_instance_is_a(surface, t()) != 0 })
 }
 
 type Display = c_void;
@@ -253,7 +261,8 @@ extern "C" fn tick(_: *mut c_void) -> c_int {
             }
         }
         let kind = g_type_name_from_instance(surface);
-        let x11 = !kind.is_null() && CStr::from_ptr(kind) == c"GdkX11Surface";
+        // The instance is a subclass (`GdkX11Toplevel`): test the type, not its name.
+        let x11 = is_x11(surface);
         let xlib = if x11 { Xlib::get() } else { None };
         if !job.applied && !job.logged {
             job.logged = true;
