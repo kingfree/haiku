@@ -1,17 +1,41 @@
-//! X11: what GTK 4 has no API for, set on the desktop lyrics window itself: above the other
-//! windows, on every workspace, out of the taskbar and the pager (EWMH `_NET_WM_STATE`), and
-//! where the user left it (GTK 4 neither places a window nor tells where it is). Xlib comes
-//! from GTK's own process (`dlsym`), so there is no link-time X11 dependency; on Wayland the
-//! surface is no `GdkX11Surface` and nothing happens: the compositor decides.
+//! Linux: what GTK 4 has no API for, done on the desktop lyrics window itself.
 //!
-//! Everything runs on GTK's main loop: a 500 ms timer finds the window by its title, applies
-//! the states once it is mapped, then saves its origin (X pixels) whenever it moved, until
-//! the window is gone.
+//! - **X11** (also Wayland sessions: `mod.rs` runs the app on XWayland there, since GNOME's
+//!   compositor lets no Wayland client stay above other windows): above the other windows,
+//!   on every workspace, out of the taskbar and the pager (EWMH `_NET_WM_STATE`, asserted
+//!   again every few seconds, as window managers drop it on some remaps), and where the user
+//!   left it (GTK 4 neither places a window nor tells where it is). Xlib comes from GTK's
+//!   own process (`dlsym`), so there is no link-time X11 dependency.
+//! - **Locked** (both backends): the pointer passes through everything but the unlock hot
+//!   spot ([`HOTSPOT`], the input region). On X11 the pointer is also polled, so hovering
+//!   anywhere over the lyrics shows the unlock button; on Wayland it shows once the pointer
+//!   reaches the hot spot.
+//!
+//! Everything runs on GTK's main loop: a 100 ms timer finds the window by its title, until
+//! the window is gone. The engine reads [`pointer_over`] and writes [`set_locked`].
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_ulong, c_void},
     path::PathBuf,
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
+
+/// The unlock button's area, in points from the window's top left corner: centered in the
+/// 36pt strip above the lyrics of a 640pt window (`desktop_lyrics_window`).
+pub(super) const HOTSPOT: (i32, i32, i32, i32) = (300, 0, 40, 36);
+
+static LOCKED: AtomicBool = AtomicBool::new(false);
+static POINTER_OVER: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn set_locked(locked: bool) {
+    LOCKED.store(locked, Ordering::Relaxed);
+}
+/// The pointer is over the window while it lets the pointer through (X11 only).
+pub(super) fn pointer_over() -> bool {
+    POINTER_OVER.load(Ordering::Relaxed)
+}
 
 #[repr(C)]
 struct GList {
@@ -38,6 +62,7 @@ unsafe extern "C" {
     fn gtk_native_get_surface(native: *mut c_void) -> *mut c_void;
     fn gdk_surface_get_display(surface: *mut c_void) -> *mut c_void;
     fn gdk_surface_get_scale_factor(surface: *mut c_void) -> c_int;
+    fn gdk_surface_set_input_region(surface: *mut c_void, region: *mut c_void);
     fn gdk_display_get_monitors(display: *mut c_void) -> *mut c_void;
     fn gdk_monitor_get_geometry(monitor: *mut c_void, geometry: *mut GdkRectangle);
 }
@@ -57,6 +82,13 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+unsafe fn sym<T>(name: &CStr) -> Option<T> {
+    // SAFETY: RTLD_DEFAULT (null) searches the process's global scope; the caller gives the
+    // symbol's C signature as `T`, a function pointer.
+    let p = unsafe { dlsym(std::ptr::null_mut(), name.as_ptr()) };
+    (!p.is_null()).then(|| unsafe { std::mem::transmute_copy(&p) })
 }
 
 type Display = c_void;
@@ -85,17 +117,14 @@ struct Xlib {
     send: unsafe extern "C" fn(*mut Display, Window, c_int, c_long, *mut ClientMessage) -> c_int,
     move_window: unsafe extern "C" fn(*mut Display, Window, c_int, c_int) -> c_int,
     translate: unsafe extern "C" fn(*mut Display, Window, Window, c_int, c_int, *mut c_int, *mut c_int, *mut Window) -> c_int,
+    query_pointer: unsafe extern "C" fn(
+        *mut Display, Window, *mut Window, *mut Window, *mut c_int, *mut c_int, *mut c_int, *mut c_int, *mut c_uint,
+    ) -> c_int,
     flush: unsafe extern "C" fn(*mut Display) -> c_int,
 }
 
 impl Xlib {
     fn get() -> Option<Self> {
-        unsafe fn sym<T>(name: &CStr) -> Option<T> {
-            // SAFETY: RTLD_DEFAULT (null) searches the process's global scope; the caller
-            // gives the symbol's C signature as `T`, a function pointer.
-            let p = unsafe { dlsym(std::ptr::null_mut(), name.as_ptr()) };
-            (!p.is_null()).then(|| unsafe { std::mem::transmute_copy(&p) })
-        }
         // SAFETY: each type is the documented signature of the symbol.
         unsafe {
             Some(Self {
@@ -106,9 +135,21 @@ impl Xlib {
                 send: sym(c"XSendEvent")?,
                 move_window: sym(c"XMoveWindow")?,
                 translate: sym(c"XTranslateCoordinates")?,
+                query_pointer: sym(c"XQueryPointer")?,
                 flush: sym(c"XFlush")?,
             })
         }
+    }
+}
+
+struct Cairo {
+    create: unsafe extern "C" fn(*const GdkRectangle) -> *mut c_void,
+    destroy: unsafe extern "C" fn(*mut c_void),
+}
+impl Cairo {
+    fn get() -> Option<Self> {
+        // SAFETY: `cairo_rectangle_int_t` has `GdkRectangle`'s layout.
+        unsafe { Some(Self { create: sym(c"cairo_region_create_rectangle")?, destroy: sym(c"cairo_region_destroy")? }) }
     }
 }
 
@@ -125,6 +166,9 @@ struct Job {
     applied: bool,
     /// Ticks without the window: it has not shown yet, or it closed.
     missing: u32,
+    ticks: u32,
+    /// The input region applied: `Some(locked)`.
+    region: Option<bool>,
 }
 
 static JOB: Mutex<Option<Job>> = Mutex::new(None);
@@ -141,10 +185,10 @@ pub(super) fn attach(title: &str, path: PathBuf) {
     let Ok(title) = CString::new(title) else { return };
     let mut job = JOB.lock().unwrap();
     let running = job.is_some();
-    *job = Some(Job { title, path, saved, applied: false, missing: 0 });
+    *job = Some(Job { title, path, saved, applied: false, missing: 0, ticks: 0, region: None });
     if !running {
         // SAFETY: g_timeout_add is thread-safe; `tick` ignores its data.
-        unsafe { g_timeout_add(500, tick, std::ptr::null_mut()) };
+        unsafe { g_timeout_add(100, tick, std::ptr::null_mut()) };
     }
 }
 
@@ -175,34 +219,51 @@ extern "C" fn tick(_: *mut c_void) -> c_int {
     let window = unsafe { find(&job.title) };
     let Some(window) = window else {
         job.missing += 1;
+        POINTER_OVER.store(false, Ordering::Relaxed);
         // Gone once it showed, or never showed within 15 s.
-        if job.applied || job.missing > 30 {
+        if job.applied || job.missing > 150 {
             *guard = None;
             return 0; // G_SOURCE_REMOVE
         }
         return 1;
     };
     job.missing = 0;
+    job.ticks = job.ticks.wrapping_add(1);
     // SAFETY: as above; the X11 calls take the display and window GDK gives.
     unsafe {
         let surface = gtk_native_get_surface(window);
         if surface.is_null() {
             return 1;
         }
+        let locked = LOCKED.load(Ordering::Relaxed);
+        // Again now and then: an allocation may give GTK's own region back.
+        if job.region != Some(locked) || (locked && job.ticks % 10 == 0) {
+            if let Some(c) = Cairo::get() {
+                job.region = Some(locked);
+                if locked {
+                    let (x, y, width, height) = HOTSPOT;
+                    let region = (c.create)(&GdkRectangle { x, y, width, height });
+                    gdk_surface_set_input_region(surface, region);
+                    (c.destroy)(region);
+                } else {
+                    gdk_surface_set_input_region(surface, std::ptr::null_mut());
+                }
+            }
+        }
         let kind = g_type_name_from_instance(surface);
         if kind.is_null() || CStr::from_ptr(kind) != c"GdkX11Surface" {
-            *guard = None;
-            return 0;
+            job.applied = true;
+            return 1;
         }
         let Some(x) = Xlib::get() else {
-            *guard = None;
-            return 0;
+            job.applied = true;
+            return 1;
         };
         let display = (x.xdisplay)(gdk_surface_get_display(surface));
         let xid = (x.xid)(surface);
         let root = (x.root)(display);
-        if !job.applied {
-            job.applied = true;
+        let scale = gdk_surface_get_scale_factor(surface).max(1);
+        if !job.applied || job.ticks % 30 == 0 {
             let atom = |name: &CStr| (x.intern)(display, name.as_ptr(), 0);
             let state = atom(c"_NET_WM_STATE");
             for pair in [
@@ -223,9 +284,12 @@ extern "C" fn tick(_: *mut c_void) -> c_int {
                 // SubstructureRedirectMask | SubstructureNotifyMask
                 (x.send)(display, root, 0, (1 << 20) | (1 << 19), &mut e);
             }
+            (x.flush)(display);
+        }
+        if !job.applied {
+            job.applied = true;
             let to = job.saved.unwrap_or_else(|| {
                 // Bottom center of the first monitor.
-                let scale = gdk_surface_get_scale_factor(surface).max(1);
                 let mut g = GdkRectangle::default();
                 let monitor = g_list_model_get_item(gdk_display_get_monitors(gdk_surface_get_display(surface)), 0);
                 if !monitor.is_null() {
@@ -233,23 +297,32 @@ extern "C" fn tick(_: *mut c_void) -> c_int {
                     g_object_unref(monitor);
                 }
                 let (w, h) = (gtk_widget_get_width(window), gtk_widget_get_height(window));
-                Origin {
-                    x: (g.x + (g.width - w) / 2) * scale,
-                    y: (g.y + g.height - h - 96) * scale,
-                }
+                Origin { x: (g.x + (g.width - w) / 2) * scale, y: (g.y + g.height - h - 96) * scale }
             });
             (x.move_window)(display, xid, to.x, to.y);
             (x.flush)(display);
             job.saved = Some(to);
             return 1;
         }
-        let (mut ox, mut oy, mut child) = (0, 0, 0);
-        if (x.translate)(display, xid, root, 0, 0, &mut ox, &mut oy, &mut child) != 0 {
-            let now = Origin { x: ox, y: oy };
-            if job.saved != Some(now) {
-                job.saved = Some(now);
-                if let Err(e) = haiku_store::json_file::write(&job.path, &now) {
-                    log::warn!("Desktop lyrics window position: {e}");
+        // While locked the window hears no pointer: ask the server where it is.
+        let over = locked && {
+            let (mut r, mut c, mut rx, mut ry, mut wx, mut wy, mut mask) = (0, 0, 0, 0, 0, 0, 0);
+            (x.query_pointer)(display, xid, &mut r, &mut c, &mut rx, &mut ry, &mut wx, &mut wy, &mut mask) != 0
+                && wx >= 0
+                && wy >= 0
+                && wx < gtk_widget_get_width(window) * scale
+                && wy < gtk_widget_get_height(window) * scale
+        };
+        POINTER_OVER.store(over, Ordering::Relaxed);
+        if job.ticks % 5 == 0 {
+            let (mut ox, mut oy, mut child) = (0, 0, 0);
+            if (x.translate)(display, xid, root, 0, 0, &mut ox, &mut oy, &mut child) != 0 {
+                let now = Origin { x: ox, y: oy };
+                if job.saved != Some(now) {
+                    job.saved = Some(now);
+                    if let Err(e) = haiku_store::json_file::write(&job.path, &now) {
+                        log::warn!("Desktop lyrics window position: {e}");
+                    }
                 }
             }
         }

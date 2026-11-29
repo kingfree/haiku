@@ -35,7 +35,7 @@ export function DesktopLyricsSettings(props:{settings:ReturnType<typeof createSe
   const error=signal("");
   return <SettingSection testID="desktop-lyrics-settings" title="桌面歌词">
     <SettingSwitchRow label="显示桌面歌词" checked={d().visible} onChange={visible=>patch({visible})} />
-    <SettingSwitchRow divider label="锁定桌面歌词" description={macos?"锁定后鼠标穿透，悬停时可解锁。":"锁定后鼠标穿透，可在此处解锁。"} checked={d().locked} onChange={locked=>patch({locked})} />
+    <SettingSwitchRow divider label="锁定桌面歌词" description={platform.os==="windows"?"锁定后鼠标穿透，可在此处解锁。":"锁定后鼠标穿透，悬停时可解锁。"} checked={d().locked} onChange={locked=>patch({locked})} />
     <SettingSelectRow divider label="桌面歌词布局" value={d().layout} items={[
       {value:"classic",title:"经典"},{value:"focus",title:"焦点"},{value:"left",title:"左对齐"},{value:"stage",title:"舞台"},
     ]} onChange={layout=>patch({layout:layout as Preferences["layout"]})} />

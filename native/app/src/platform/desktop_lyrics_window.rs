@@ -6,8 +6,9 @@
 //! carries the controls while the pointer is over an unlocked window; a locked window lets
 //! the pointer through entirely (unlock from the dock, the settings or a shortcut).
 //!
-//! GTK 4 has no API for levels, the taskbar, workspaces or positions; on X11 `x11_overlay`
-//! sets them on the window itself. Wayland compositors decide placement and stacking.
+//! GTK 4 has no API for levels, the taskbar, workspaces or positions; on Linux `gtk_overlay`
+//! sets them on the window itself, and lets a locked window take the pointer only at the
+//! unlock button, which shows while the pointer is over the lyrics.
 use crate::{
     core::CoreBridge,
     desktop_lyrics::{Action, project},
@@ -26,7 +27,7 @@ use nsh_core::{
 use std::{rc::Rc, time::Duration};
 
 const ID: &str = "desktop-lyrics";
-/// Also how `x11_overlay` finds the GTK window.
+/// Also how `gtk_overlay` finds the GTK window.
 pub(super) const TITLE: &str = "Haiku 桌面歌词";
 const WIDTH: f32 = 640.;
 
@@ -105,7 +106,9 @@ fn attributes(locked: bool) -> WindowAttributes {
     a.workspaces = Some(Workspaces::All);
     a.transparent = Some(true);
     a.shadow = Some(false);
-    a.pointer_events = Some(if locked { WindowPointerEvents::None } else { WindowPointerEvents::Auto });
+    // Linux: the input region passes the pointer through all but the unlock button.
+    let through = locked && !cfg!(target_os = "linux");
+    a.pointer_events = Some(if through { WindowPointerEvents::None } else { WindowPointerEvents::Auto });
     a
 }
 
@@ -235,8 +238,23 @@ fn content(bridge: Rc<CoreBridge>, p: Rc<crate::presentation::Presentation>, set
         });
     }
     #[cfg(target_os = "linux")]
-    super::x11_overlay::attach(TITLE, bridge.data_root().join("haiku_state/desktop-lyrics-window.json"));
+    super::gtk_overlay::attach(TITLE, bridge.data_root().join("haiku_state/desktop-lyrics-window.json"));
     let hovered = signal(false);
+    // While locked the window hears the pointer only at the unlock button; X11 tells the rest.
+    let over = signal(false);
+    #[cfg(target_os = "linux")]
+    {
+        effect(move || super::gtk_overlay::set_locked(lines.with(|l| l.locked)));
+        spawn(async move {
+            loop {
+                timer(Duration::from_millis(100)).await;
+                let now = super::gtk_overlay::pointer_over();
+                if over.get_untracked() != now {
+                    over.set(now);
+                }
+            }
+        });
+    }
     let style = move || lines.with(|l| l.style.clone());
     view()
         .size_full()
@@ -250,8 +268,18 @@ fn content(bridge: Rc<CoreBridge>, p: Rc<crate::presentation::Presentation>, set
                 .items_center()
                 .justify_center()
                 .child(when(move || hovered.get() && !lines.with(|l| l.locked), {
-                    let bridge = bridge.clone();
+                    let (bridge, settings) = (bridge.clone(), settings.clone());
                     move || toolbar(bridge.clone(), settings.clone(), lines)
+                }))
+                .child(when(move || (hovered.get() || over.get()) && lines.with(|l| l.locked), {
+                    let (bridge, settings) = (bridge.clone(), settings.clone());
+                    move || {
+                        let (bridge, settings) = (bridge.clone(), settings.clone());
+                        pill().child(
+                            crate::player_controls::compact_surface_control("解锁桌面歌词", "unlock", true.into())
+                                .on_press(move || send(&bridge, &settings, DesktopLyricsEvent::Unlock)),
+                        )
+                    }
                 })),
         )
         .child(
@@ -291,14 +319,9 @@ fn toolbar(bridge: Rc<CoreBridge>, settings: Instance<SettingsService>, lines: M
                 .on_press(move || send(&bridge, &settings, event()))
         }
     };
-    view()
-        .flex_row()
-        .items_center()
+    pill()
         .gap(px(2.))
         .px(px(6.))
-        .h(px(32.))
-        .rounded_full()
-        .bg(move || theme().color("now-playing-background").unwrap().opacity(0.82))
         .child(button("上一首", "previous", || DesktopLyricsEvent::Prev))
         .child({
             let bridge = bridge.clone();
@@ -325,6 +348,19 @@ fn toolbar(bridge: Rc<CoreBridge>, settings: Instance<SettingsService>, lines: M
         .child(button("显示主窗口", "music", || DesktopLyricsEvent::ShowApp))
         .child(button("桌面歌词设置", "settings", || DesktopLyricsEvent::Settings))
         .child(button("关闭桌面歌词", "close", || DesktopLyricsEvent::Close))
+}
+
+/// The controls' black capsule: it reads over any desktop, as the lyrics' halo does.
+fn pill() -> nsh_core::element::View {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .h(px(32.))
+        .rounded_full()
+        .bg(Hsla::from(Rgba { r: 0., g: 0., b: 0., a: 0.88 }))
+        .border_1()
+        .border_color(move || theme().color("dock-on-dark-border").unwrap())
 }
 
 fn rgb(c: (f64, f64, f64), a: f64) -> Hsla {

@@ -34,6 +34,7 @@ fn icon_markup(name: &str) -> &'static str {
         "heart" => include_str!("../../../assets/icons/heart.svg"),
         "heart-filled" => include_str!("../../../assets/icons/heart-filled.svg"),
         "lock" => include_str!("../../../assets/icons/lock.svg"),
+        "unlock" => include_str!("../../../assets/icons/unlock.svg"),
         _ => include_str!("../../../assets/icons/play.svg"),
     }
 }

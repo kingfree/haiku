@@ -3,7 +3,40 @@ pub fn initialize() {
     #[cfg(target_os = "macos")]
     haiku_macos::lifecycle::install_async();
     #[cfg(target_os = "linux")]
-    gtk_controls::hide_system_window_controls();
+    {
+        gtk_controls::hide_system_window_controls();
+        // GTK is up: child processes (browsers, file managers) get the session's own backend.
+        // Naming the constructor keeps its object file in the link.
+        std::hint::black_box(xwayland::PREFER_X11);
+        if xwayland::FORCED.load(std::sync::atomic::Ordering::Relaxed) {
+            // SAFETY: the engine is single-threaded here; nothing reads the environment concurrently.
+            unsafe { std::env::remove_var("GDK_BACKEND") };
+        }
+    }
+}
+
+/// GNOME's Wayland compositor lets no client keep a window above the others, so the desktop
+/// lyrics could not stay on top: in a Wayland session with XWayland the app runs on X11,
+/// where `gtk_overlay` makes it so. Set before `main` (GTK reads it when it starts);
+/// `HAIKU_WAYLAND=1`, or an explicit `GDK_BACKEND`, keeps the session's backend.
+#[cfg(target_os = "linux")]
+mod xwayland {
+    use std::{env::var_os, sync::atomic::{AtomicBool, Ordering}};
+    pub(super) static FORCED: AtomicBool = AtomicBool::new(false);
+    extern "C" fn prefer_x11() {
+        if var_os("GDK_BACKEND").is_none()
+            && var_os("HAIKU_WAYLAND").is_none()
+            && var_os("WAYLAND_DISPLAY").is_some()
+            && var_os("DISPLAY").is_some()
+        {
+            // SAFETY: runs from `.init_array`, before `main` and any other thread.
+            unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+            FORCED.store(true, Ordering::Relaxed);
+        }
+    }
+    #[used]
+    #[unsafe(link_section = ".init_array")]
+    pub(super) static PREFER_X11: extern "C" fn() = prefer_x11;
 }
 
 #[cfg(target_os = "linux")]
@@ -20,7 +53,7 @@ mod app_icon;
 #[cfg(not(target_os = "macos"))]
 mod desktop_lyrics_window;
 #[cfg(target_os = "linux")]
-mod x11_overlay;
+mod gtk_overlay;
 pub(crate) fn initialize_media(
     bridge: std::rc::Rc<crate::core::CoreBridge>,
     settings: nsh_core::prelude::Instance<crate::settings::SettingsService>,
