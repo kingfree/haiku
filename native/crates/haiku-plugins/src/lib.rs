@@ -1,5 +1,6 @@
 //! Generic plugin package/source host and the music SDK boundary.
 mod api;
+mod automation;
 pub mod contract;
 mod descriptor;
 mod events;
@@ -8,7 +9,11 @@ pub mod scraper;
 mod sdk;
 mod source;
 pub use api::*;
-pub use descriptor::{Covers, Descriptor, describe_package, normalize_source_url, source_id};
+pub use automation::{Automation, RunOutcome, TaskState};
+pub use descriptor::{
+    Covers, DESCRIPTOR_FORMAT, Descriptor, Schedule, TaskInfo, describe_package, describe_schedule,
+    normalize_source_url, source_id,
+};
 pub use events::set_http_capture;
 pub use host::{Host, Package, SourceRecord};
 use serde::{Deserialize, Serialize};

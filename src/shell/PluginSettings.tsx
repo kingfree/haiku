@@ -12,6 +12,7 @@ import {
   SettingSelect,
 } from "../ui/SettingsControls";
 import type { PluginDescriptor, PluginsState, SourceRecord } from "../state/plugins";
+import { AutomationDialog } from "./AutomationDialog";
 
 export function SourceLogin(props: { state: PluginsState; initialPlugin: string; initialSource?: SourceRecord; initialMethod?: string; lockedPlugin?: boolean; onClose: () => void }) {
   const plugin = signal(props.initialPlugin), method = signal(props.initialMethod ?? ""), values = signal<Record<string, string>>(Object.fromEntries(
@@ -219,6 +220,7 @@ function connectionSummary(source: SourceRecord) {
 
 export function PluginsSettings(props: { state: PluginsState; initialLogin?: string }) {
   const importing = signal(false), location = signal(""), removing = signal<string | null>(null);
+  const automating = signal<SourceRecord | null>(null);
   const loggingIn = signal(!!props.initialLogin);
   const loginPlugin = signal(props.initialLogin ?? "subsonic.music");
   const loginSource = signal<SourceRecord | undefined>(undefined);
@@ -333,6 +335,7 @@ export function PluginsSettings(props: { state: PluginsState; initialLogin?: str
                       <Icon name="down" class="size-3" color="muted-foreground" />
                     </>}
                     items={[
+                      ...(p().tasks?.length ? [{ label: "自动化…", onSelect: () => automating.set(s()) }] : []),
                       ...(isLib() ? [{ label: "编辑连接…", onSelect: () => void openLogin(p(), s()) }] : []),
                       ...(!isLib() && !!s().needsLogin ? [{ label: "重新登录…", onSelect: () => void openLogin(p()) }] : []),
                       {
@@ -360,6 +363,9 @@ export function PluginsSettings(props: { state: PluginsState; initialLogin?: str
         initialSource={loginSource()} lockedPlugin={loginLocked()}
         onClose={() => loggingIn.set(false)} /></If>
     </Dialog>
+    <AutomationDialog state={props.state} source={automating()}
+      pkg={props.state.value().packages.find((p) => p.id === automating()?.pluginId)}
+      onClose={() => automating.set(null)} />
     <Dialog open={importing()} onOpenChange={e => importing.set(e.open)} class="w-96 gap-4 p-5">
       <Text role="header" class="text-lg font-semibold text-foreground">导入插件</Text>
       <Field label="文件、目录或 HTTPS URL" value={location()} onChange={value => location.set(value)} />

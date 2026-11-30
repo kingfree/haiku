@@ -204,6 +204,11 @@ impl Source {
     pub fn user(&self) -> Option<Value> {
         self.credentials.lock().unwrap().user.clone()
     }
+    /// Replace the presentation user (after a task asks to refresh it) and persist it.
+    pub(crate) fn set_user(&self, user: Option<Value>) -> Result<()> {
+        self.credentials.lock().unwrap().user = user;
+        self.persist_credentials()
+    }
     pub fn redacted_connection(&self) -> Option<BTreeMap<String, String>> {
         let descriptor = self.descriptor();
         redact_connection(
@@ -253,6 +258,16 @@ impl Source {
         extra: Value,
         cancel: Option<&Cancellation>,
     ) -> Result<Value> {
+        self.call_raw_timeout(path, args, extra, cancel, Duration::from_secs(30)).await
+    }
+    async fn call_raw_timeout(
+        &self,
+        path: &str,
+        args: Vec<Value>,
+        extra: Value,
+        cancel: Option<&Cancellation>,
+        timeout: Duration,
+    ) -> Result<Value> {
         if path == "radio.next" && !(args.is_empty() || (args.len() == 1 && args[0].as_str().is_some_and(|s| !s.trim().is_empty()))) {
             return Err(PluginError::new("INVALID_ARGUMENT", "Radio channel must be a nonempty string or omitted for private FM"));
         }
@@ -271,7 +286,7 @@ impl Source {
             "invoke",
             json!({"path":path,"args":args}),
             Value::Object(context),
-            Duration::from_secs(30),
+            timeout,
         )?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let abort = call.abort.clone();
@@ -312,9 +327,21 @@ impl Source {
         extra: Value,
         cancel: Option<&Cancellation>,
     ) -> Result<Value> {
+        self.invoke_timeout(path, args, extra, cancel, Duration::from_secs(30)).await
+    }
+    /// `invoke` with a hard VM deadline other than 30 seconds. Callers that must not retire
+    /// the VM cancel through `cancel` before the deadline (the VM's TimeoutError is fatal).
+    pub async fn invoke_timeout(
+        &self,
+        path: &str,
+        args: Vec<Value>,
+        extra: Value,
+        cancel: Option<&Cancellation>,
+        timeout: Duration,
+    ) -> Result<Value> {
         let version = self.generation.load(Ordering::Acquire);
         let result = self
-            .call_raw(path, args.clone(), extra.clone(), cancel)
+            .call_raw_timeout(path, args.clone(), extra.clone(), cancel, timeout)
             .await;
         if !result.as_ref().is_err_and(|e| e.code == "AUTH_EXPIRED") {
             return result;
@@ -348,7 +375,7 @@ impl Source {
                 }
             }
         }
-        let replay = self.call_raw(path, args, extra, cancel).await;
+        let replay = self.call_raw_timeout(path, args, extra, cancel, timeout).await;
         if replay
             .as_ref()
             .is_err_and(|e| matches!(e.code.as_str(), "AUTH_EXPIRED" | "AUTH_REQUIRED"))

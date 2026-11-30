@@ -31,6 +31,198 @@ pub struct Descriptor {
     pub library_cards: Vec<Value>,
     #[serde(default)]
     pub builtin: bool,
+    /// Background tasks the plugin declares (`tasks`), without their handlers.
+    #[serde(default)]
+    pub tasks: Vec<TaskInfo>,
+    /// Descriptor layout revision; older cached descriptors are regenerated on open.
+    #[serde(default)]
+    pub format: u32,
+}
+/// The descriptor layout this host writes. Bump when describe_package reads new fields.
+pub const DESCRIPTOR_FORMAT: u32 = 1;
+
+/// When a task runs. At least one trigger is set.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Schedule {
+    /// Fixed interval in minutes (at least 15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub every: Option<u64>,
+    /// Local time of day, "HH:MM".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily: Option<String>,
+    /// Weekdays for `daily`, 0 = Sunday.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Vec<u8>>,
+    /// Random delay of up to this many minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jitter: Option<u64>,
+    /// Run once after each application launch.
+    #[serde(default)]
+    pub startup: bool,
+}
+/// A declared background task (`definePlugin({ tasks })`) without its handler.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskInfo {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub schedule: Schedule,
+    /// Human-readable schedule shared by every surface that shows it.
+    pub schedule_text: String,
+    /// "signedIn" or "always".
+    pub requires: String,
+    /// "auto" or "never".
+    pub notify: String,
+    pub default_enabled: bool,
+    /// Seconds.
+    pub timeout: u64,
+}
+fn invalid(message: impl Into<String>) -> PluginError {
+    PluginError::new("INVALID_PLUGIN", message)
+}
+fn parse_every(value: &Value) -> Result<u64> {
+    let minutes = match value {
+        Value::Number(n) => n.as_u64().ok_or_else(|| invalid("tasks: every must be a positive number of minutes"))?,
+        Value::String(text) => {
+            let text = text.trim();
+            let (digits, unit) = text.split_at(text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len()));
+            let n: u64 = digits.parse().map_err(|_| invalid(format!("tasks: invalid every {text:?}")))?;
+            match unit.trim() {
+                "" | "m" | "min" => n,
+                "h" => n * 60,
+                "d" => n * 60 * 24,
+                _ => return Err(invalid(format!("tasks: invalid every {text:?}"))),
+            }
+        }
+        _ => return Err(invalid("tasks: every must be minutes or a string like \"6h\"")),
+    };
+    if minutes < 15 {
+        return Err(invalid("tasks: every must be at least 15 minutes"));
+    }
+    Ok(minutes)
+}
+fn parse_time(text: &str) -> Option<(u32, u32)> {
+    let (h, m) = text.trim().split_once(':')?;
+    let (h, m) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60 && text.trim().len() == 5).then_some((h, m))
+}
+/// "每次启动时", "每 6 小时", "每天 08:30（随机延后至多 30 分钟）"…
+pub fn describe_schedule(schedule: &Schedule) -> String {
+    let mut parts = Vec::new();
+    if schedule.startup {
+        parts.push("每次启动时".to_string());
+    }
+    if let Some(minutes) = schedule.every {
+        parts.push(if minutes % (60 * 24) == 0 {
+            format!("每 {} 天", minutes / (60 * 24))
+        } else if minutes % 60 == 0 {
+            format!("每 {} 小时", minutes / 60)
+        } else {
+            format!("每 {minutes} 分钟")
+        });
+    }
+    if let Some(time) = &schedule.daily {
+        const NAMES: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
+        match &schedule.days {
+            Some(days) if days.len() < 7 => {
+                let names = days.iter().map(|d| NAMES[*d as usize]).collect::<Vec<_>>().join("、");
+                parts.push(format!("每周{names} {time}"));
+            }
+            _ => parts.push(format!("每天 {time}")),
+        }
+    }
+    let mut text = parts.join("；");
+    if let Some(jitter) = schedule.jitter.filter(|j| *j > 0) {
+        if schedule.every.is_some() || schedule.daily.is_some() {
+            text.push_str(&format!("（随机延后至多 {jitter} 分钟）"));
+        }
+    }
+    text
+}
+fn parse_tasks(value: &Value, has_auth: bool) -> Result<Vec<TaskInfo>> {
+    if value.is_null() {
+        return Ok(vec![]);
+    }
+    let list = value.as_array().ok_or_else(|| invalid("tasks must be an array"))?;
+    if list.len() > 8 {
+        return Err(invalid("tasks: at most 8 tasks"));
+    }
+    let mut out: Vec<TaskInfo> = Vec::new();
+    for task in list {
+        let text = |key: &str| task[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let id = text("id").ok_or_else(|| invalid("tasks: missing id"))?;
+        if id.len() > 40 || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+            return Err(invalid(format!("tasks: invalid id {id:?} (use [a-z0-9-])")));
+        }
+        if out.iter().any(|t| t.id == id) {
+            return Err(invalid(format!("tasks: duplicate id {id:?}")));
+        }
+        let title = text("title").ok_or_else(|| invalid(format!("tasks.{id}: missing title")))?;
+        if title.chars().count() > 40 {
+            return Err(invalid(format!("tasks.{id}: title is longer than 40 characters")));
+        }
+        let description = text("description").ok_or_else(|| invalid(format!("tasks.{id}: missing description")))?;
+        if task["run"] != "function" {
+            return Err(invalid(format!("tasks.{id}: run must be a function")));
+        }
+        let raw = &task["schedule"];
+        if !raw.is_object() {
+            return Err(invalid(format!("tasks.{id}: missing schedule")));
+        }
+        let mut schedule = Schedule {
+            every: (!raw["every"].is_null()).then(|| parse_every(&raw["every"])).transpose()?,
+            daily: None,
+            days: None,
+            jitter: raw["jitter"].as_u64(),
+            startup: raw["startup"].as_bool().unwrap_or(false),
+        };
+        if let Some(time) = raw["daily"].as_str() {
+            parse_time(time).ok_or_else(|| invalid(format!("tasks.{id}: daily must be \"HH:MM\"")))?;
+            schedule.daily = Some(time.trim().into());
+        }
+        if let Some(days) = raw["days"].as_array() {
+            let mut parsed = days.iter().map(|d| d.as_u64().filter(|d| *d < 7).map(|d| d as u8))
+                .collect::<Option<Vec<_>>>().ok_or_else(|| invalid(format!("tasks.{id}: days must be 0-6")))?;
+            parsed.sort_unstable();
+            parsed.dedup();
+            if parsed.is_empty() {
+                return Err(invalid(format!("tasks.{id}: days must not be empty")));
+            }
+            schedule.days = Some(parsed);
+        }
+        if schedule.jitter.is_some_and(|j| j > 60) {
+            return Err(invalid(format!("tasks.{id}: jitter must be at most 60 minutes")));
+        }
+        if !schedule.startup && schedule.every.is_none() && schedule.daily.is_none() {
+            return Err(invalid(format!("tasks.{id}: schedule needs startup, every or daily")));
+        }
+        let requires = text("requires").unwrap_or_else(|| if has_auth { "signedIn" } else { "always" }.into());
+        if requires != "signedIn" && requires != "always" {
+            return Err(invalid(format!("tasks.{id}: requires must be \"signedIn\" or \"always\"")));
+        }
+        let notify = text("notify").unwrap_or_else(|| "auto".into());
+        if notify != "auto" && notify != "never" {
+            return Err(invalid(format!("tasks.{id}: notify must be \"auto\" or \"never\"")));
+        }
+        let timeout = task["timeout"].as_u64().unwrap_or(30);
+        if !(1..=60).contains(&timeout) {
+            return Err(invalid(format!("tasks.{id}: timeout must be 1-60 seconds")));
+        }
+        out.push(TaskInfo {
+            schedule_text: describe_schedule(&schedule),
+            id,
+            title,
+            description,
+            schedule,
+            requires,
+            notify,
+            default_enabled: task["defaultEnabled"].as_bool().unwrap_or(false),
+            timeout,
+        });
+    }
+    Ok(out)
 }
 pub(crate) fn options(
     id: &str,
@@ -140,7 +332,10 @@ pub async fn describe_package(root: &Path) -> Result<Descriptor> {
             "covers.sizes must be positive, nonempty and strictly ascending",
         ));
     }
+    let tasks = parse_tasks(&def["tasks"], !def["auth"].is_null())?;
     let descriptor = Descriptor {
+        tasks,
+        format: DESCRIPTOR_FORMAT,
         id,
         name: required("name")?,
         version,

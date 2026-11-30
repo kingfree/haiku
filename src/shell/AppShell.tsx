@@ -21,6 +21,9 @@ import { NotificationCenter } from "./Diagnostics";
 import { AboutContent } from "./About";
 import { nshChord, type ShortcutBinding } from "../state/shortcuts";
 import { Dialog } from "../ui/Surfaces";
+import { ToastOutlet } from "../ui/Toaster";
+import { toast } from "../state/toasts";
+import type { AutomationEvent } from "../state/plugins";
 import { Button } from "../ui/Button";
 import { createCoreState, type PlayerSnapshot } from "../state/core";
 import { createNavigation, destinations, routeKey, type Route } from "./navigation";
@@ -75,6 +78,21 @@ export function AppShell(props: {
   const showCommands = () => { notifications.set(false); nowPlaying.set(false); overlay.set("command"); };
   const showNotifications = () => { overlay.set(null); nowPlaying.set(false); notifications.set(true); };
   const closeOverlay = () => overlay.set(null);
+  // Background (startup) task outcomes. Manual runs report through their own toast.
+  effect(() => {
+    const c = core();
+    if (!c) return;
+    return c.plugins.onAutomation((raw: unknown) => {
+      const e = raw as AutomationEvent;
+      if (e.trigger === "manual" || e.notify === "never") return;
+      const label = `${e.pluginName} · ${e.title}`;
+      const id = `task:${e.sourceId}:${e.taskId}`;
+      if (e.status === "succeeded" && e.message) toast.show({ id, tone: "success", title: e.message, description: label });
+      else if (e.status === "failed") toast.show({ id, tone: "error", title: `${label}运行失败`, description: e.message ?? undefined,
+        action: { label: "通知中心", onPress: showNotifications } });
+      else if (e.status === "skipped") toast.show({ id, tone: "warning", title: `${label}已跳过`, description: e.message ?? undefined });
+    });
+  });
   const goBack = () => { if (!overlay() && !nowPlaying()) nav.back(); };
   const goForward = () => { if (!overlay() && !nowPlaying()) nav.forward(); };
   const navigationBlocked = () => !!overlay() || nowPlaying() || notifications() || about() || lyricsSearch();
@@ -404,5 +422,6 @@ export function AppShell(props: {
     </If>
     <CommandPalette core={core()??undefined} initialQuery={props.initialCommandQuery} navigate={nav.navigate} search={openSearch} open={overlay() === "command"} onClose={closeOverlay} onSelect={selectCommand}
       items={commandItems()} />
+    <ToastOutlet root />
   </ShellFrame></NavigationLayoutContext.Provider></PageRefreshContext.Provider></PageSourceContext.Provider>;
 }

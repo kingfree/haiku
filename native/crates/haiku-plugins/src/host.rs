@@ -46,6 +46,7 @@ pub struct Host {
     transaction: tokio::sync::Mutex<()>,
     errors: Mutex<BTreeMap<String, PluginError>>,
     replay_base: Option<String>,
+    automation: std::sync::OnceLock<Arc<crate::Automation>>,
 }
 pub(crate) fn now() -> u64 {
     SystemTime::now()
@@ -162,6 +163,7 @@ impl Host {
             transaction: tokio::sync::Mutex::new(()),
             errors: Mutex::default(),
             replay_base,
+            automation: std::sync::OnceLock::new(),
         });
         for (id, source, fixture, logo) in [
             (
@@ -196,6 +198,7 @@ impl Host {
                 log::info!("Installed builtin plugin {id} into {}", host.root.display());
             }
         }
+        host.refresh_stale_descriptors().await;
         let records = host.records();
         for record in records {
             if !record.enabled {
@@ -226,6 +229,38 @@ impl Host {
         }
         hosts.lock().unwrap().insert(data, Arc::downgrade(&host));
         Ok(host)
+    }
+    /// The background task service of this host (one per data root, shared by every window).
+    pub fn automation(self: &Arc<Self>) -> Arc<crate::Automation> {
+        self.automation
+            .get_or_init(|| crate::Automation::new(self))
+            .clone()
+    }
+    /// Descriptors are cached at install. One written by an older host lacks fields it did
+    /// not read (e.g. `tasks`): describe the installed code again, keeping the builtin flag.
+    async fn refresh_stale_descriptors(&self) {
+        let Ok(packages) = self.packages() else { return };
+        for package in packages
+            .into_iter()
+            .filter(|p| p.descriptor.format < descriptor::DESCRIPTOR_FORMAT)
+        {
+            match descriptor::describe_package(&package.path).await {
+                Ok(mut fresh) if fresh.id == package.descriptor.id => {
+                    fresh.builtin = package.descriptor.builtin;
+                    if let Err(error) =
+                        json_file::write(&package.path.join("descriptor.json"), &fresh)
+                    {
+                        log::warn!("Could not rewrite descriptor of {}: {error}", fresh.id);
+                    }
+                }
+                Ok(_) => log::warn!("Package {} describes a different id", package.descriptor.id),
+                Err(error) => log::warn!(
+                    "Could not refresh descriptor of {}: {}",
+                    package.descriptor.id,
+                    error.code
+                ),
+            }
+        }
     }
     /// Observe this host's redacted plugin log and HTTP events; receiver lag drops old entries.
     pub fn subscribe_events(&self) -> tokio::sync::broadcast::Receiver<Value> {
@@ -1087,6 +1122,11 @@ impl Host {
         let path = self.root.join("sources").join(id);
         if path.exists() {
             std::fs::remove_dir_all(path)?;
+        }
+        if let Some(automation) = self.automation.get() {
+            automation.forget(id);
+        } else {
+            let _ = std::fs::remove_file(self.root.join("automation").join(format!("{id}.json")));
         }
         Ok(())
     }

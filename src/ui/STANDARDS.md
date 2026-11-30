@@ -72,6 +72,8 @@
 - selected/checked：selection 填充、明确前景和标记；侧栏不加单侧色条。
 - disabled：降低到 35–40% 强度，由基础组件阻止输入；loading 保留原标签并禁用重复提交。
 - 异步失败就近说明原因与恢复操作；即时可逆设置以控件状态反馈，不弹成功提示。
+- Toast 只承载用户触发、结果不在当前视图体现的异步操作（如插件菜单动作、立即运行任务）及前台可见时的后台任务失败；通过 `src/state/toasts.ts` 的 `toast` 发出，不在页面内自建提示条。底部居中、距窗口底边 toast-offset-bottom 84pt（避开底栏），宽 toast-width 360pt，样式同 popover 表面；最多同时显示 3 条，悬停展开并暂停计时，向右滑动关闭，不响应 Esc（Esc 仍关闭最上层弹窗）；无 hover 样式。弹窗内的表单错误仍用 ErrorHint，需要事后查看的信息同时写入通知中心。
+- Toast 在最上层打开的模态表面中渲染：`Surfaces` 的 Dialog/Overlay 打开时各自挂载 ToastOutlet，AppShell 根部挂载 `root` 出口；新增模态表面必须经过这两个封装。
 - Button 只保留 primary/secondary/ghost/destructive 与 sm/md；primary 用于默认确认。
 - 重置、清除、清空等会丢弃用户数据或配置的按钮（包括打开确认框的入口按钮和确认按钮）一律用 destructive 实心样式。
 - 所有 Dialog 由 Surfaces 的 Dialog 统一在窗口内水平垂直居中，调用处只给宽度与内边距，不写 self-center/mt-*/m-auto；仅命令面板用 placement="top" 靠上。

@@ -63,7 +63,9 @@
       "dock-backdrop-opacity": "0.9",
       "dock-blur-radius": "1.25rem",
       "dock-scroll-clearance": "6rem",
-      "dock-progress-width": "24rem"
+      "dock-progress-width": "24rem",
+      "toast-width": "22.5rem",
+      "toast-offset-bottom": "5.25rem"
     },
     "light": {
       "navigation-backdrop-tint": "#fefaf99e",

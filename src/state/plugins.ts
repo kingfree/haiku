@@ -8,9 +8,29 @@ export interface PluginParameter {
   key: string; label: string; target: "arg" | "object" | "context" | "args";
   index?: number; type?: string; default: string;
 }
+/** A declared background task as the descriptor lists it. */
+export interface PluginTaskInfo {
+  id: string; title: string; description: string; scheduleText: string;
+  requires: "signedIn" | "always"; notify: "auto" | "never"; defaultEnabled: boolean; timeout: number;
+}
+/** A task of one source with its switch and last run (`core.sources.tasks`). */
+export interface SourceTask {
+  id: string; title: string; description: string; scheduleText: string; startup: boolean;
+  enabled: boolean; running: boolean; failures: number;
+  lastRun?: number | null; lastStatus?: "succeeded" | "failed" | "skipped" | "cancelled" | null;
+  lastMessage?: string | null; lastTrigger?: "startup" | "manual" | null;
+}
+/** `core.plugins.onAutomation` events. */
+export interface AutomationEvent {
+  kind: "automation"; sourceId: string; pluginId: string; pluginName: string; taskId: string; title: string;
+  trigger: "startup" | "manual"; notify: "auto" | "never";
+  status: "started" | "succeeded" | "failed" | "skipped" | "cancelled";
+  message?: string | null; detail?: string | null; paused?: boolean;
+}
 export interface PluginDescriptor {
   id: string; name: string; version: string; author?: string; logo?: string;
   builtin: boolean; enabled: boolean; kind: string; capabilities: string[]; authMethods: string[];
+  tasks?: PluginTaskInfo[];
   parameters?: Record<string, PluginParameter[]>;
   connection?: { fields: Record<string, PluginField> };
   auth?: {

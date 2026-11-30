@@ -45,7 +45,9 @@ function makeContext(raw){
  return Object.freeze(ctx);
 }
 export async function invoke(payload,raw){
- const ctx=makeContext(raw);let owner=globalThis.__haikuDefinition;const parts=payload.path.split('.');for(const key of parts.slice(0,-1))owner=owner?.[key];const fn=owner?.[parts.at(-1)];if(typeof fn!=='function')throw new Unsupported(payload.path);
+ const ctx=makeContext(raw);
+ if(payload.path==='task.run'){const id=payload.args[0];const task=(Array.isArray(globalThis.__haikuDefinition.tasks)?globalThis.__haikuDefinition.tasks:[]).find(t=>t&&t.id===id);if(!task||typeof task.run!=='function')throw new Unsupported('task '+id);const result=await task.run.call(task,ctx);return result===undefined?null:result;}
+ let owner=globalThis.__haikuDefinition;const parts=payload.path.split('.');for(const key of parts.slice(0,-1))owner=owner?.[key];const fn=owner?.[parts.at(-1)];if(typeof fn!=='function')throw new Unsupported(payload.path);
  const args=payload.path==='radio.next'&&payload.args.length===0?[undefined]:payload.args;
  const result=await fn.call(owner,...args,ctx);return result===undefined?null:result;}
 "#;

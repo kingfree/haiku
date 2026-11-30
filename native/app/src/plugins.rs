@@ -13,6 +13,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// Startup tasks run this long after the plugin service starts.
+const STARTUP_TASK_DELAY: std::time::Duration = std::time::Duration::from_secs(20);
+/// Mirrors haiku_plugins::automation's automatic pause threshold, for the notice text.
+const PAUSE_NOTICE: u32 = 3;
 #[derive(Clone, Default)]
 struct Listeners(Rc<RefCell<BTreeMap<u64, Callback<JsonValue>>>>);
 unsafe impl Trace for Listeners {
@@ -32,6 +36,7 @@ pub struct PluginService {
     home: crate::discovery::HomeCache,
     listeners: Listeners,
     event_listeners: Listeners,
+    automation_listeners: Listeners,
     alive: Rc<std::cell::Cell<bool>>,
     next: u64,
     logins: Arc<tokio::sync::Mutex<BTreeMap<String, Login>>>,
@@ -51,9 +56,13 @@ impl PluginService {
     ) -> Instance<Self> {
         let event_listeners = Listeners::default();
         let listeners = event_listeners.clone();
+        let automation_listeners = Listeners::default();
+        let task_listeners = automation_listeners.clone();
         let alive = Rc::new(std::cell::Cell::new(true));
         let running = alive.clone();
         let mut events = host.subscribe_events();
+        let automation = host.automation();
+        let notices = logs.clone();
         // Rust async initialization is entered under the engine's reactive graph;
         // synchronous JS class calls are not. Keep the pump at this boundary.
         Owner::detached().run(|| {
@@ -62,6 +71,10 @@ impl PluginService {
                     loop {
                         match events.try_recv() {
                             Ok(event) => {
+                                if event["kind"] == "automation" {
+                                    Self::automation_event(&notices, &task_listeners, &running, &event);
+                                    continue;
+                                }
                                 if event["type"].as_str() == Some("log")
                                     || event.get("level").is_some()
                                 {
@@ -107,11 +120,20 @@ impl PluginService {
                 }
             });
         });
+        // Startup tasks wait for the window and the sources' first requests to settle.
+        // Host::automation is per data root, and run_startup runs once per process.
+        Owner::detached().run(|| {
+            spawn(async move {
+                timer(STARTUP_TASK_DELAY).await;
+                let _ = background(async move { automation.run_startup().await }).await;
+            });
+        });
         Instance::new(Self {
             home: crate::discovery::HomeCache::new(home_root),
             host: host.clone(),
             listeners: Listeners::default(),
             event_listeners,
+            automation_listeners,
             alive,
             next: 0,
             logins: Arc::default(),
@@ -121,6 +143,57 @@ impl PluginService {
             remote: Rc::new(Default::default()),
             workspaces,
         })
+    }
+    /// Forward a task event to TSX; record what needs attention later in the notice center.
+    fn automation_event(
+        logs: &haiku_store::logs::Logs,
+        listeners: &Listeners,
+        running: &Rc<std::cell::Cell<bool>>,
+        event: &JsonValue,
+    ) {
+        let status = event["status"].as_str().unwrap_or_default();
+        let scheduled = event["trigger"] != "manual";
+        let label = format!(
+            "{} · {}",
+            event["pluginName"].as_str().unwrap_or("插件"),
+            event["title"].as_str().unwrap_or("任务")
+        );
+        let message = event["message"].as_str();
+        let notice = if event["paused"] == true {
+            Some(format!("{label}：已连续失败 {PAUSE_NOTICE} 次，已自动关闭"))
+        } else if scheduled && status == "skipped" {
+            Some(format!("{label}：已跳过（{}）", message.unwrap_or("条件不满足")))
+        } else if scheduled && status == "failed" && event["notify"] != "never" {
+            Some(format!("{label}：运行失败"))
+        } else {
+            None
+        };
+        if status != "started" {
+            let logs = logs.clone();
+            let entry = event.clone();
+            spawn(async move {
+                let _ = blocking(move || {
+                    if let Some(notice) = notice {
+                        logs.notify("automation", &notice, entry["message"].as_str());
+                    }
+                    logs.add(
+                        "plugin",
+                        if entry["status"] == "failed" { "warn" } else { "info" },
+                        entry["sourceId"].as_str().unwrap_or("plugin"),
+                        None,
+                        &format!("任务 {} {}", entry["taskId"].as_str().unwrap_or(""), entry["status"].as_str().unwrap_or("")),
+                        Some(&entry.to_string()),
+                    )
+                })
+                .await;
+            });
+        }
+        let callbacks: Vec<_> = listeners.0.borrow().values().cloned().collect();
+        for callback in callbacks {
+            if running.get() {
+                callback.post(event.clone());
+            }
+        }
     }
     pub(crate) fn host(this: &Instance<Self>) -> Arc<Host> {
         this.with(|s| s.host.clone())
@@ -703,6 +776,61 @@ impl PluginService {
                 haiku_plugins::set_http_capture(false);
             }
         })
+    }
+    /// Hear background task events: `{ kind: "automation", sourceId, pluginName, taskId,
+    /// title, trigger: "startup"|"manual", status: "started"|"succeeded"|"failed"|"skipped"|
+    /// "cancelled", message?, notify, paused? }`. Stop prevents further callbacks.
+    pub fn on_automation(&mut self, #[args(event)] callback: Callback<JsonValue>) -> Stop {
+        self.next += 1;
+        let id = self.next;
+        self.automation_listeners.0.borrow_mut().insert(id, callback);
+        let listeners = self.automation_listeners.clone();
+        Stop::new(move || {
+            listeners.0.borrow_mut().remove(&id);
+        })
+    }
+    /// The declared background tasks of a source with their switch and last run.
+    pub async fn tasks(this: Instance<Self>, source: String) -> Result<JsonValue, String> {
+        let host = Self::host(&this);
+        background(async move { host.automation().tasks(&source).map_err(|e| e.to_string()) })
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    /// Turn one task on or off; returns the source's tasks.
+    pub async fn set_task_enabled(
+        this: Instance<Self>,
+        source: String,
+        task: String,
+        enabled: bool,
+    ) -> Result<JsonValue, String> {
+        let host = Self::host(&this);
+        background(async move {
+            let automation = host.automation();
+            automation
+                .set_enabled(&source, &task, enabled)
+                .and_then(|_| automation.tasks(&source))
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    /// Run one task now (`ctx.trigger` "manual"). Resolves to `{ status, message?, detail? }`;
+    /// rejects when the plugin throws, the source is unavailable or the task is running.
+    pub async fn run_task(
+        this: Instance<Self>,
+        source: String,
+        task: String,
+    ) -> Result<JsonValue, String> {
+        let host = Self::host(&this);
+        background(async move {
+            host.automation()
+                .run(&source, &task, "manual")
+                .await
+                .map(|outcome| serde_json::to_value(outcome).unwrap())
+                .map_err(|e| e.message)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
     /// Reserve a cancellable library connection draft before verification starts.
     pub fn begin_connection(&mut self) -> String {

@@ -5,6 +5,7 @@ import type { DialogProps, MenuProps, ContextMenuProps, MenuItemProps } from "ns
 import { isAvailable as desktopAvailable, Menu as DesktopMenu } from "nsh/desktop";
 import { focus } from "./Button";
 import { Icon } from "./Icon";
+import { ToastOutlet } from "./Toaster";
 export const popupSurface = "rounded-(--radius-surface) border border-border bg-popover shadow-lg";
 export const popupItem = "rounded-(--radius-inset) min-h-6 px-2.5 py-1 text-sm text-popover-foreground active:bg-muted focus:bg-accent checked:bg-accent disabled:opacity-40";
 export function Tooltip(props: { label: string }) {
@@ -16,7 +17,11 @@ export function Tooltip(props: { label: string }) {
 export function Dialog(props: DialogProps & { placement?: "center" | "top" }) {
   return <BaseDialog {...props} animation="none"
     class={`${props.placement === "top" ? "mx-auto mt-20" : "m-auto"} max-h-full max-w-full ${popupSurface} ${props.class ?? ""}`}
-    backdropClass="bg-overlay-backdrop" />;
+    backdropClass="bg-overlay-backdrop">
+    {props.children}
+    {/* Toasts render above the newest open modal (see Toaster). */}
+    <If when={props.open}><ToastOutlet /></If>
+  </BaseDialog>;
 }
 /** Modal state is independent of the retained page tree and navigation. */
 export function Overlay(props: { open: boolean; onClose: () => void; children?: JSX.Element }) {
@@ -37,6 +42,7 @@ export function Overlay(props: { open: boolean; onClose: () => void; children?: 
       onClose={() => visible.set(false)}
       onOpenChange={(event) => { if (!event.open) props.onClose(); }}>
       {props.children}
+      <If when={props.open}><ToastOutlet /></If>
     </Sheet>
   </>;
 }
