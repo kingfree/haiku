@@ -4,17 +4,23 @@ use crate::{
     settings::SettingsService,
 };
 use futures::future::BoxFuture;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use haiku_asr::{
     postprocess::render_enhanced_lrc,
     supervisor::JobUpdate,
 };
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use haiku_audio::player::AudioSourceHandle;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use haiku_lyrics::{LyricLine, service::AiLyricsState};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::path::PathBuf;
 use haiku_lyrics::{
-    LyricLine,
     providers::{Candidate, Query, Text},
-    service::{AiLyricsState, Options, Origin},
+    service::{Options, Origin},
 };
 use haiku_model::Track;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use haiku_playback::RealAudio;
 use nsh_core::{
     JsonValue,
@@ -24,11 +30,11 @@ use nsh_core::{
 use std::{
     cell::RefCell,
     collections::BTreeMap,
-    path::PathBuf,
     rc::Rc,
     sync::Arc,
     time::Duration,
 };
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tokio::sync::watch;
 
 pub(crate) struct Sources(pub Arc<haiku_plugins::Host>);
@@ -93,6 +99,7 @@ pub(crate) fn options(b: &CoreBridge) -> Options {
 
 /// Resolve an [`AudioSourceHandle`] for `track` and stream overlapping PCM chunks through
 /// `haiku-asr-worker`, publishing incremental word-timed lines into `haiku_lyrics::service::Service`.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) async fn run_ai_lyrics(
     service: Arc<haiku_lyrics::service::Service>,
     asr: Arc<haiku_asr::AsrService>,
@@ -230,6 +237,54 @@ pub(crate) async fn run_ai_lyrics(
     }
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn asr_unsupported() -> JsError {
+    crate::core::js_error(haiku_model::Error::new(
+        haiku_model::ErrorCode::CapabilityUnsupported, "手机不支持离线歌词识别",
+    ))
+}
+
+#[derive(Clone)]
+pub(crate) struct LyricsLoader {
+    pub(crate) service: Arc<haiku_lyrics::service::Service>,
+    origin: Arc<dyn Origin>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    asr: Arc<haiku_asr::AsrService>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    audio: Arc<RealAudio>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    logs: haiku_store::logs::Logs,
+}
+
+impl LyricsLoader {
+    pub(crate) fn new(bridge: &CoreBridge) -> Self {
+        Self {
+            service: bridge.lyrics.clone(),
+            origin: Arc::new(Sources(bridge.source_host.clone())),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            asr: bridge.asr.clone(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            audio: bridge.audio.clone(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            logs: bridge.logs.clone(),
+        }
+    }
+
+    pub(crate) async fn load(self, track: Track, options: Options, playback_generation: u64, generation: u64) {
+        self.service.load_generation(track.clone(), options.clone(), self.origin, generation).await;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let state = self.service.snapshot();
+            if state.generation == generation && state.lyrics.as_ref().is_none_or(|l| !l.synced)
+                && options.ai_lyrics_enabled && self.asr.is_model_ready(&options.ai_lyrics_model) {
+                run_ai_lyrics(self.service, self.asr, self.audio, self.logs, track, playback_generation, generation, options).await;
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let _ = playback_generation;
+    }
+}
+
 #[derive(Clone, Default)]
 struct Listeners(Rc<RefCell<BTreeMap<u64, Callback<JsonValue>>>>);
 unsafe impl Trace for Listeners {
@@ -275,27 +330,30 @@ impl LyricsService {
         });
 
         let model_listeners = Listeners::default();
-        let model_callbacks = model_listeners.clone();
-        let model_changes = std::cell::RefCell::new(bridge.asr.models().subscribe());
-        let model_first = std::cell::Cell::new(true);
-        let model_last = std::cell::RefCell::new(String::new());
-        set_interval(Duration::from_millis(150), move || {
-            if !model_first.replace(false)
-                && !model_changes.borrow().has_changed().unwrap_or(false)
-            {
-                return;
-            }
-            let status = model_changes.borrow_mut().borrow_and_update().clone();
-            let value = serde_json::to_value(status).unwrap();
-            let encoded = value.to_string();
-            if *model_last.borrow() == encoded {
-                return;
-            }
-            *model_last.borrow_mut() = encoded;
-            for cb in model_callbacks.0.borrow().values() {
-                cb.post(value.clone());
-            }
-        });
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let model_callbacks = model_listeners.clone();
+            let model_changes = std::cell::RefCell::new(bridge.asr.models().subscribe());
+            let model_first = std::cell::Cell::new(true);
+            let model_last = std::cell::RefCell::new(String::new());
+            set_interval(Duration::from_millis(150), move || {
+                if !model_first.replace(false)
+                    && !model_changes.borrow().has_changed().unwrap_or(false)
+                {
+                    return;
+                }
+                let status = model_changes.borrow_mut().borrow_and_update().clone();
+                let value = serde_json::to_value(status).unwrap();
+                let encoded = value.to_string();
+                if *model_last.borrow() == encoded {
+                    return;
+                }
+                *model_last.borrow_mut() = encoded;
+                for cb in model_callbacks.0.borrow().values() {
+                    cb.post(value.clone());
+                }
+            });
+        }
 
         Instance::new(Self {
             bridge,
@@ -326,7 +384,12 @@ impl LyricsService {
     }
     /// Current offline ASR model pack status (`notDownloaded` / `downloading` / `ready` / `failed`).
     pub fn asr_model_status(&self) -> JsonValue {
-        serde_json::to_value(self.bridge.asr.models().status()).unwrap()
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            serde_json::to_value(self.bridge.asr.models().status()).unwrap()
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        { serde_json::json!({"sensevoice":{"status":"unsupported"},"qwen3":{"status":"unsupported"}}) }
     }
     /// Subscribe to offline ASR model pack download / readiness updates.
     pub fn on_asr_model_change(&mut self, #[args(status)] callback: Callback<JsonValue>) -> Stop {
@@ -345,105 +408,123 @@ impl LyricsService {
         this: Instance<Self>,
         model_id: String,
     ) -> Result<bool, JsError> {
-        let model_id = haiku_asr::models::normalize_model_id(&model_id).to_string();
-        let (asr, settings) = this.with(|s| (s.bridge.asr.clone(), s.settings.clone()));
-        let dl_id = model_id.clone();
-        let ready = background(async move { asr.models().download(&dl_id).await })
-            .await
-            .map_err(|e| JsError::Error(e.to_string()))?
-            .map_err(|e| JsError::Error(e.to_string()))?;
-        if ready {
-            let _ = SettingsService::update(
-                settings,
-                serde_json::json!({
-                    "aiLyricsModel": model_id,
-                    "aiLyricsEnabled": true,
-                }),
-            )
-            .await;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let model_id = haiku_asr::models::normalize_model_id(&model_id).to_string();
+            let (asr, settings) = this.with(|s| (s.bridge.asr.clone(), s.settings.clone()));
+            let dl_id = model_id.clone();
+            let ready = background(async move { asr.models().download(&dl_id).await })
+                .await
+                .map_err(|e| JsError::Error(e.to_string()))?
+                .map_err(|e| JsError::Error(e.to_string()))?;
+            if ready {
+                let _ = SettingsService::update(
+                    settings,
+                    serde_json::json!({
+                        "aiLyricsModel": model_id,
+                        "aiLyricsEnabled": true,
+                    }),
+                )
+                .await;
+            }
+            Ok(ready)
         }
-        Ok(ready)
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        { let _ = (this, model_id); Err(asr_unsupported()) }
     }
     /// Cancel an in-progress offline ASR model download.
     pub fn cancel_asr_model_download(&self) {
-        self.bridge.asr.models().cancel_download();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            self.bridge.asr.models().cancel_download();
+        }
     }
     /// Stop worker and delete one local ASR model (`"sensevoice"` or `"qwen3"`).
     /// Falls back to another installed model if available; otherwise disables auto generation.
     pub async fn delete_asr_models(this: Instance<Self>, model_id: String) -> Result<(), JsError> {
-        let model_id = haiku_asr::models::normalize_model_id(&model_id).to_string();
-        let (asr, settings, active_model) = this.with(|s| {
-            (
-                s.bridge.asr.clone(),
-                s.settings.clone(),
-                s.bridge.settings.with_untracked(|st| st.ai_lyrics_model.clone()),
-            )
-        });
-        let del_id = model_id.clone();
-        let remaining = background(async move {
-            asr.shutdown().await;
-            asr.models().delete(&del_id).map_err(|e| e.to_string())?;
-            Ok::<_, String>(asr.models().first_ready_model())
-        })
-        .await
-        .map_err(|e| JsError::Error(e.to_string()))?
-        .map_err(JsError::Error)?;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let model_id = haiku_asr::models::normalize_model_id(&model_id).to_string();
+            let (asr, settings, active_model) = this.with(|s| {
+                (
+                    s.bridge.asr.clone(),
+                    s.settings.clone(),
+                    s.bridge.settings.with_untracked(|st| st.ai_lyrics_model.clone()),
+                )
+            });
+            let del_id = model_id.clone();
+            let remaining = background(async move {
+                asr.shutdown().await;
+                asr.models().delete(&del_id).map_err(|e| e.to_string())?;
+                Ok::<_, String>(asr.models().first_ready_model())
+            })
+            .await
+            .map_err(|e| JsError::Error(e.to_string()))?
+            .map_err(JsError::Error)?;
 
-        match remaining {
-            Some(next_model) if active_model == model_id => {
-                let _ = SettingsService::update(
-                    settings,
-                    serde_json::json!({ "aiLyricsModel": next_model }),
-                )
-                .await;
+            match remaining {
+                Some(next_model) if active_model == model_id => {
+                    let _ = SettingsService::update(
+                        settings,
+                        serde_json::json!({ "aiLyricsModel": next_model }),
+                    )
+                    .await;
+                }
+                None => {
+                    let _ = SettingsService::update(
+                        settings,
+                        serde_json::json!({ "aiLyricsEnabled": false }),
+                    )
+                    .await;
+                }
+                _ => {}
             }
-            None => {
-                let _ = SettingsService::update(
-                    settings,
-                    serde_json::json!({ "aiLyricsEnabled": false }),
-                )
-                .await;
-            }
-            _ => {}
+            Ok(())
         }
-        Ok(())
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        { let _ = (this, model_id); Err(asr_unsupported()) }
     }
     /// Manually trigger local streaming word-level lyric generation for the current track.
     pub async fn generate_local(this: Instance<Self>) -> Result<(), JsError> {
-        let (service, asr, audio, logs, o, playback_gen) = this.with(|s| {
-            (
-                s.bridge.lyrics.clone(),
-                s.bridge.asr.clone(),
-                s.bridge.audio.clone(),
-                s.bridge.logs.clone(),
-                options(&s.bridge),
-                s.bridge.state.with_untracked(|st| st.generation),
-            )
-        });
-        if !asr.is_ready() {
-            return Err(JsError::Error("请先在「设置 → 歌词」下载离线识别模型".into()));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let (service, asr, audio, logs, o, playback_gen) = this.with(|s| {
+                (
+                    s.bridge.lyrics.clone(),
+                    s.bridge.asr.clone(),
+                    s.bridge.audio.clone(),
+                    s.bridge.logs.clone(),
+                    options(&s.bridge),
+                    s.bridge.state.with_untracked(|st| st.generation),
+                )
+            });
+            if !asr.is_ready() {
+                return Err(JsError::Error("请先在「设置 → 歌词」下载离线识别模型".into()));
+            }
+            let snapshot = service.snapshot();
+            let Some(track) = snapshot.track else {
+                return Err(JsError::Error("当前没有正在播放的曲目".into()));
+            };
+            let generation = snapshot.generation;
+            background(async move {
+                run_ai_lyrics(
+                    service,
+                    asr,
+                    audio,
+                    logs,
+                    track,
+                    playback_gen,
+                    generation,
+                    o,
+                )
+                .await;
+            })
+            .await
+            .map_err(|e| JsError::Error(e.to_string()))?;
+            Ok(())
         }
-        let snapshot = service.snapshot();
-        let Some(track) = snapshot.track else {
-            return Err(JsError::Error("当前没有正在播放的曲目".into()));
-        };
-        let generation = snapshot.generation;
-        background(async move {
-            run_ai_lyrics(
-                service,
-                asr,
-                audio,
-                logs,
-                track,
-                playback_gen,
-                generation,
-                o,
-            )
-            .await;
-        })
-        .await
-        .map_err(|e| JsError::Error(e.to_string()))?;
-        Ok(())
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        { let _ = this; Err(asr_unsupported()) }
     }
     /// Search {title,artist,album?,durationSec}; provider IDs optionally narrow enabled sources.
     pub async fn search(
@@ -543,33 +624,16 @@ impl LyricsService {
     }
     /// Remove this track's override/cache, then restart the automatic source chain.
     pub async fn reset_to_auto(this: Instance<Self>) -> Result<(), String> {
-        let (service, o, host, asr, audio, logs, playback_gen) = this.with(|s| {
-            (
-                s.bridge.lyrics.clone(),
-                options(&s.bridge),
-                s.bridge.source_host.clone(),
-                s.bridge.asr.clone(),
-                s.bridge.audio.clone(),
-                s.bridge.logs.clone(),
-                s.bridge.state.with_untracked(|st| st.generation),
-            )
-        });
+        let (loader, options, playback_generation) = this.with(|s| (
+            LyricsLoader::new(&s.bridge), options(&s.bridge),
+            s.bridge.state.with_untracked(|state| state.generation),
+        ));
         background(async move {
-            let track = service.snapshot().track;
-            service.reset()?;
-            if let Some(t) = track {
-                let generation = service.clear(Some(t.clone()));
-                service
-                    .load_generation(t.clone(), o.clone(), Arc::new(Sources(host)), generation)
-                    .await;
-                let snap = service.snapshot();
-                let needs_ai = snap.generation == generation
-                    && snap.lyrics.as_ref().is_none_or(|l| !l.synced)
-                    && o.ai_lyrics_enabled
-                    && asr.is_model_ready(&o.ai_lyrics_model);
-                if needs_ai {
-                    run_ai_lyrics(service, asr, audio, logs, t, playback_gen, generation, o).await;
-                }
+            let track = loader.service.snapshot().track;
+            loader.service.reset()?;
+            if let Some(track) = track {
+                let generation = loader.service.clear(Some(track.clone()));
+                loader.load(track, options, playback_generation, generation).await;
             }
             Ok::<_, String>(())
         })

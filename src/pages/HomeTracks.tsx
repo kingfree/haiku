@@ -8,10 +8,8 @@ import { Icon } from "../ui/Icon";
 import { ContextMenu, Menu, MenuItem, popupItem, Tooltip } from "../ui/Surfaces";
 import { PlaylistEditor } from "./PlaylistEditor";
 
-export type HomeTrack = {
-  source: string; id: string; title: string; cover?: string | null;
-  artists: (string | { name: string })[]; quality?: string[] | null;
-};
+import type { HomeTrack } from "../state/home";
+export type { HomeTrack } from "../state/home";
 const trackKey = (track: HomeTrack) => PluginService.reference(track.source, "track", track.id);
 const pageSize = 6;
 const rowsPerColumn = 3;

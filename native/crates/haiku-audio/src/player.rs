@@ -1518,18 +1518,25 @@ impl SharedStream {
     ) -> Result<Arc<Self>> {
         // 有 cache_key 且缓存可用时：前缀落到 media_cache 的 `.part`（可续传）。
         // 否则匿名临时文件（tempfile 语义，句柄 drop / 进程退出自动回收）。
+        let temporary_file = || {
+            #[cfg(target_os = "android")]
+            let file = tempfile::tempfile_in(media_cache::root_path().expect("Core configured the media directory"));
+            #[cfg(not(target_os = "android"))]
+            let file = tempfile::tempfile();
+            file.context("创建临时缓存文件失败")
+        };
         let (prefix_file, prefix_len, cache_key) = if let Some(key) = cache_key.as_ref() {
             match media_cache::open_part_writer(key) {
                 Ok((f, size, _path)) => (f, size, Some(key.clone())),
                 Err(_) => (
-                    tempfile::tempfile().context("创建临时缓存文件失败")?,
+                    temporary_file()?,
                     0,
                     None,
                 ),
             }
         } else {
             (
-                tempfile::tempfile().context("创建临时缓存文件失败")?,
+                temporary_file()?,
                 0,
                 None,
             )

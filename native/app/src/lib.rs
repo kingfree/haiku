@@ -13,6 +13,7 @@ mod downloads;
 mod scrape;
 mod activity;
 mod library;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod lyrics_view;
 mod lyrics;
 mod now_playing;
@@ -31,7 +32,9 @@ mod presentation;
 mod seek_bar;
 mod settings;
 mod shortcuts;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod menubar;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop_lyrics;
 mod track_list;
 mod track_source;

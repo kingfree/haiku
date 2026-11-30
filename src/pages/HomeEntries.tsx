@@ -3,10 +3,7 @@ import { PluginService, type Core } from "haiku/native";
 import { Button } from "../ui/Button";
 import { ErrorState, RecommendationCard, type RecommendationPreview } from "../ui/Discovery";
 
-export type HomeEntry = {
-  title:string;cover?:string;
-  to:{reference:{source:string;kind:string;id:string}};
-};
+import type { HomeEntry } from "../state/home";
 const playable = (entry:HomeEntry) => ["playlist","radio","album","toplist","program"].includes(entry.to.reference.kind);
 
 /** Radio entries only start a station; collections also expose detail navigation. */

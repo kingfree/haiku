@@ -59,7 +59,20 @@
 
 - macOS 14+
 - [Rust 工具链](https://rustup.rs/)（支持 Rust 2024 edition）
-- [NSH CLI](https://github.com/longbridge/nsh)（0.5.1）
+- [NSH CLI](https://github.com/longbridge/nsh)（0.7.2）
+
+### Android arm64 模拟器（macOS）
+
+安装 Android SDK、NDK、SDK CMake 和 JDK，并启动 arm64 模拟器。NSH 设置 C 编译器、链接器和 bindgen 的 sysroot，音频后端还需要 NDK 的 C++ 编译器。
+
+```sh
+rustup target add aarch64-linux-android
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+export CXX_aarch64_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android26-clang++"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
+nsh run --target android
+```
 
 ## 快速开始
 

@@ -1,4 +1,5 @@
-import { cleanup, computed, effect, List, resource, Scroll, signal, Text, token, untracked, View, type ListRef, type ScrollRef } from "nsh";
+import { createHome, useSource, shelfItems, type FeedItem, type HomeShelf } from "../state/home";
+import { cleanup, computed, effect, List, resource, Scroll, signal, Text, token, View, type ListRef, type ScrollRef } from "nsh";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../state/plugins";
 import type { Route } from "../shell/navigation";
@@ -7,29 +8,14 @@ import { CardShelf, CategoryChip, CategoryGroup, ErrorState, HomeSkeleton, Shelf
 import { EmptyState } from "../ui/EmptyState";
 import { entityRoute } from "./SourceContent";
 import { CategoryDetail, type CategoryPlaylist } from "./CategoryDetail";
-import { feedGap, FeedRow, type FeedItem } from "./HomeFeed";
+import { feedGap, FeedRow } from "./HomeFeed";
 import { usePageRefresh } from "../shell/pageRefresh";
 import { usePageSource } from "../shell/pageSource";
-import { HomeEntries, type HomeEntry } from "./HomeEntries";
+import { HomeEntries } from "./HomeEntries";
 import { HomeTracks } from "./HomeTracks";
 import { navigationScroll, NavigationScrollArea, NavigationScrollHeader } from "../ui/Chrome";
-type HomeShelf={id:string;title:string;kind:string;items:any[];entries:HomeEntry[];more?:any;layout?:"feed"};
-type HomeFeed={shelves:HomeShelf[];cached:boolean;fallbackCover?:string;next?:string|null};
 type Categories={groups:{title:string;items:{id:string;title:string}[]}[];sorts?:{id:string;title:string}[]};
-function sources(snapshot:PluginSnapshot, capability:string) {
-  return snapshot.sources.filter(s=>s.enabled).flatMap(s=>{
-    const p=snapshot.packages.find(p=>p.id===s.pluginId&&p.enabled&&p.capabilities.includes(capability));
-    return p?[{id:s.sourceId,title:s.displayName||p.name,logo:p.logo,caps:p.capabilities}]:[];
-  });
-}
 type Props={core:Core;active:boolean;snapshot:PluginSnapshot;route:Route;navigate:(route:Route)=>void;settings:()=>void};
-function useSource(props:Props,capability:string,key:string) {
-  const selected=signal((props.core.settings.get() as any)[key]??"");
-  const available=()=>sources(props.snapshot,capability);
-  effect(()=>{if(!props.snapshot.packages.length)return;if(!available().some(s=>s.id===selected()))selected.set(available()[0]?.id??"");});
-  async function select(id:string){selected.set(id);await props.core.settings.update({[key]:id});}
-  return {selected,available,select};
-}
 function useToolbarSource(active:()=>boolean,state:ReturnType<typeof useSource>,onChange?:()=>void) {
   usePageSource({
     active, items:state.available, value:state.selected,
@@ -38,81 +24,29 @@ function useToolbarSource(active:()=>boolean,state:ReturnType<typeof useSource>,
 }
 function MissingSource(props:{settings:()=>void}) {return <EmptyState title="还没有可用来源" description="在设置中启用支持此功能的音乐来源。" action={{label:"管理来源…",onPress:props.settings}} />;}
 export function HomePage(props:Props) {
-  const state=useSource(props,"home","homeSourceId");
-  // Like a refresh, a new source starts its feed from the top instead of the old scroll offset.
-  useToolbarSource(()=>props.active,state,()=>{if(!props.active)return;wantMore.set(false);list?.scrollToOffset({offset:0,animated:false});scrolled(false);});
-  const scrolled=navigationScroll(()=>props.active);
-  const feeds=signal<Record<string,HomeFeed>>({}),errors=signal<Record<string,string>>({}),revision=signal(0);
-  const loadingMore=signal(false),moreError=signal(""),wantMore=signal(false);
+  const scrolled = navigationScroll(() => props.active);
+  let list: ListRef | undefined;
+  const resetScroll = () => {
+    list?.scrollToOffset({ offset: 0, animated: false });
+    scrolled(false);
+  };
+  const feed = createHome(props, shelves => sectionRows(shelves).length, resetScroll);
+  const { state, current, refresh, refreshing, more, moreError, loadingMore } = feed;
+  useToolbarSource(() => props.active, state);
   const feedWidth=signal(0);
   const columns=()=>Math.max(1,Math.floor((feedWidth()+feedGap)/(token("listening-cover-size")+feedGap)));
   // Most rows are feed rows: a square cover as wide as its column, a title line and the row's bottom padding.
   const rowEstimate=()=>feedWidth()>0?Math.round((feedWidth()-feedGap*(columns()-1))/columns())+42:200;
-  let ahead:{source:string;cursor:string;version:number;page:Promise<HomeFeed>}|null=null;
-  let version=0,lastRefresh=0,closed=false;cleanup(()=>{closed=true;version++;});
-  let list:ListRef|undefined;
-  const refreshing=signal(false);
-  const current=()=>feeds()[state.selected()];
-  // Load once the page is first shown; afterwards only a manual refresh (or a new source) reloads,
-  // so entering and leaving the page never refetches the feed.
-  const visited=signal(false);
-  effect(()=>{if(props.active&&!visited())visited.set(true);});
-  const identity=()=>visited()&&state.selected()?JSON.stringify([state.selected(),revision()]):undefined;
-  const home=resource(identity,async key=>{
-    const [source,refresh]=JSON.parse(key);
-    const force=refresh>lastRefresh;lastRefresh=refresh;
-    // Switching back to a source already loaded keeps its feed.
-    if(!force&&feeds()[source]&&!feeds()[source].cached){moreError.set("");return;}
-    const v=++version;errors.set({...errors(),[source]:""});
-    ahead=null;loadingMore.set(false);moreError.set("");
-    const valid=()=>!closed&&v===version&&identity()===key;
-    // A refresh starts over: the old feed is cleared and the list returns to the top, so the
-    // fresh first page is shown from its start instead of loading pages back to the old offset.
-    // A failed refresh restores the old feed under the error.
-    const previous=force?feeds()[source]:undefined;
-    refreshing.set(force);
-    if(force){
-      const {[source]:_,...rest}=feeds();feeds.set(rest);
-      wantMore.set(false);
-      list?.scrollToOffset({offset:0,animated:false});scrolled(false);
-    }
-    try {
-      const first=await props.core.sources.home(source,force) as HomeFeed;
-      if(!valid())return;
-      // A load-more raised while the list was empty belongs to no page; the fresh page decides.
-      if(force)wantMore.set(false);
-      feeds.set({...feeds(),[source]:first});
-      if(first.cached) {
-        const fresh=await props.core.sources.home(source,true) as HomeFeed;
-        if(valid())feeds.set({...feeds(),[source]:fresh});
-      }
-    }catch(e){if(valid()){
-      if(previous&&!feeds()[source])feeds.set({...feeds(),[source]:previous});
-      errors.set({...errors(),[source]:String(e)});
-    }}
-    finally{if(v===version)refreshing.set(false);}
-  });
-  const refresh=()=>revision.set(revision()+1);
   // Keep each virtual row bounded. A single unbounded waterfall would defeat recycling.
   type Section=HomeShelf&{continued?:boolean;feed?:FeedItem[]};
   // List matches rows by identity: feed items and unchanged rows stay the same objects
   // across appends, so a new page binds only its own rows instead of every mounted cell.
-  const feedItems=new WeakMap<HomeShelf,FeedItem[]>();
-  function itemsOf(s:HomeShelf){
-    let items=feedItems.get(s);
-    if(!items){
-      const queue=s.kind==="tracks"?s.items:undefined;
-      items=(s.kind==="entries"?s.entries:s.items).map((item,index)=>({key:`${s.id}:${index}`,kind:s.kind,item,queue}));
-      feedItems.set(s,items);
-    }
-    return items;
-  }
   function sectionRows(shelves:HomeShelf[]){
     const out:Section[]=[],perRow=columns();
     for(const s of shelves){
       const last=out[out.length-1];
       if(s.layout==="feed"){
-        for (const item of itemsOf(s)) {
+        for (const item of shelfItems(s)) {
           const previous=out[out.length-1];
           if(previous?.feed&&previous.title===s.title&&previous.feed.length<perRow)previous.feed.push(item);
           else out.push({...s,id:item.key,continued:previous?.title===s.title,feed:[item]});
@@ -139,52 +73,7 @@ export function HomePage(props:Props) {
   const lead=computed(()=>{const all=merged(),first=all.findIndex(row=>!!row.feed);return first>0?all.slice(0,first):[];});
   const rest=computed(()=>{const skip=lead().length;return skip?merged().slice(skip):merged();});
   const openFeed=(e:FeedItem)=>e.kind==="entries"?link(e.item.to):props.navigate(entityRoute(e.item));
-  // Append the next page when the scroll nears the bottom; shelves with repeated ids are skipped.
-  // QQ continuation pages are small (one shelf) and take 0.5–4 s each, so one page is always
-  // requested ahead: scrolling appends the buffered page at once and starts the next request.
-  function prefetch(source:string,cursor:string){
-    if(ahead?.source!==source||ahead.cursor!==cursor||ahead.version!==version){
-      const page=props.core.sources.homePage(source,cursor) as Promise<HomeFeed>;
-      ahead={source,cursor,version,page};
-      page.catch(()=>{if(ahead?.page===page)ahead=null;});
-    }
-    return ahead.page;
-  }
-  effect(()=>{const feed=current();if(props.active&&feed?.next&&!feed.cached&&!home.loading()&&!moreError())void prefetch(state.selected(),feed.next).catch(()=>{});});
-  async function more(){
-    const source=state.selected(),feed=current(),v=version;
-    if(!props.active||!feed?.next||feed.cached||loadingMore()||home.loading())return;
-    loadingMore.set(true);moreError.set("");
-    let cursor:string|null=feed.next,combined=feed.shelves;
-    try{
-      const rowsBefore=merged().length,seen=new Set(feed.shelves.map(s=>s.id)),cursors=new Set<string>();
-      // Native load-more rearms when row count grows. Fill a partial row across
-      // network pages and skip unsupported-only pages without waiting for another scroll.
-      for(let batch=0;cursor&&batch<8;batch++){
-        cursors.add(cursor);
-        const page=await prefetch(source,cursor);
-        if(closed||v!==version||state.selected()!==source||current()!==feed)return;
-        if(page.next&&cursors.has(page.next))throw new Error("来源返回了重复的分页位置");
-        const added=page.shelves.filter(s=>{if(seen.has(s.id))return false;seen.add(s.id);return true;});
-        combined=[...combined,...added];cursor=page.next??null;
-        if(sectionRows(combined).length>rowsBefore)break;
-      }
-      feeds.set({...feeds(),[source]:{...feed,shelves:combined,next:cursor}});
-    }catch(e){if(v===version&&state.selected()===source){
-      moreError.set(String(e));
-      if(current()===feed&&combined!==feed.shelves)feeds.set({...feeds(),[source]:{...feed,shelves:combined,next:cursor}});
-    }}
-    finally{if(v===version)loadingMore.set(false);}
-  }
-  // The list raises onLoadMore once per row count. One that lands while the first page or
-  // another page is still loading is kept, and runs as soon as the feed can continue.
-  effect(()=>{
-    const feed=current();
-    if(wantMore()&&props.active&&feed?.next&&!feed.cached&&!home.loading()&&!loadingMore()&&!moreError()){
-      wantMore.set(false);untracked(()=>void more());
-    }
-  });
-  usePageRefresh(() => props.active, { run: refresh, disabled: () => !state.selected() || home.loading() });
+  usePageRefresh(() => props.active, { run: refresh, disabled: () => !state.selected() || feed.loading() });
   function link(link:any) {
     const ref=link.reference;
     if(ref.kind==="category"){props.navigate({kind:"categories",source:ref.source,category:ref.id});return;}
@@ -205,13 +94,13 @@ export function HomePage(props:Props) {
     <NavigationScrollArea>
     <List ref={node=>{list=node;}} testID="home-scroll" class="flex-1" each={rest()} keyExtractor={s=>s.id} onScroll={e=>scrolled(e.offset.y>0)}
       onLayout={e=>feedWidth.set(Math.max(0,e.bounds.size.width-token("content-inset-left")-token("content-inset-right")))}
-      estimatedItemSize={rowEstimate()} loadMoreThreshold={2} onLoadMore={()=>wantMore.set(true)}
+      estimatedItemSize={rowEstimate()} loadMoreThreshold={2} onLoadMore={feed.requestMore}
       contentClass="pl-(--content-inset-left) pr-(--content-inset-right) pb-(--dock-scroll-clearance)"
       header={<NavigationScrollHeader>
         <If when={!state.available().length}><MissingSource settings={props.settings} /></If>
-        <If when={home.loading()&&!current()&&refreshing()}><Spinner label="正在刷新推荐…" /></If>
-        <If when={home.loading()&&!current()&&!refreshing()}><HomeSkeleton label="正在加载推荐" columns={columns()} /></If>
-        <If when={!!errors()[state.selected()]}><ErrorState cached={!!current()} message={errors()[state.selected()]} retry={refresh} /></If>
+        <If when={feed.loading()&&!current()&&refreshing()}><Spinner label="正在刷新推荐…" /></If>
+        <If when={feed.loading()&&!current()&&!refreshing()}><HomeSkeleton label="正在加载推荐" columns={columns()} /></If>
+        <If when={!!feed.error()}><ErrorState cached={!!current()} message={feed.error()} retry={refresh} /></If>
         <If when={!!current()&&!current().shelves.length}><Text class="text-sm text-muted-foreground">此来源暂无推荐内容</Text></If>
         <Each of={lead()} key={s=>s.id}>{section}</Each>
       </NavigationScrollHeader>}

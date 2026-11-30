@@ -55,6 +55,13 @@ unsafe impl Trace for Listeners {
     }
 }
 
+fn app_data_root(sandbox: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    { sandbox.expect("NSH supplies the mobile app's data directory") }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    { let _ = sandbox; haiku_store::data_root() }
+}
+
 #[derive(Clone)]
 struct DataRoot {
     path: std::path::PathBuf,
@@ -80,6 +87,7 @@ impl Core {
 /// Engine-thread adapter; its position/buffer signals are for Rust components only.
 pub struct CoreBridge {
     pub(crate) lyrics: Arc<haiku_lyrics::service::Service>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) asr: Arc<haiku_asr::AsrService>,
     pub(crate) audio: Arc<RealAudio>,
     pub(crate) source_host: Arc<haiku_plugins::Host>,
@@ -184,6 +192,7 @@ impl CoreBridge {
             exit_store.flush()
         });
         crate::platform::install_exit_hook();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let asr_http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .build()
@@ -193,6 +202,7 @@ impl CoreBridge {
                 root.path.join("lyrics"),
                 Default::default(),
             )),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             asr: haiku_asr::AsrService::new(root.path.join("models/asr"), asr_http),
             audio,
             source_host,
@@ -260,7 +270,7 @@ impl Core {
         let selected = global::<Option<DataRoot>>()
             .get()
             .unwrap_or_else(|| DataRoot {
-                path: haiku_store::data_root(),
+                path: app_data_root(nsh_core::element::data_dir()),
                 sync_secrets: if cfg!(test) || std::env::var("HAIKU_NO_KEYCHAIN").as_deref() == Ok("1") {
                     Arc::new(haiku_services::sync::MemorySecrets::default())
                 } else {
@@ -639,8 +649,8 @@ impl Core {
     /// first frame already wears the saved theme instead of waiting for the slow `open()`.
     /// Read-only: corrupt or missing files fall back to defaults; `open()` owns recovery.
     /// Must not touch `global()`: that is reactive state, unavailable to this synchronous call.
-    pub fn appearance() -> JsonValue {
-        let root = haiku_store::data_root();
+    pub fn appearance(system: nsh_core::element::System) -> JsonValue {
+        let root = app_data_root(system.data_dir);
         let raw: JsonValue = std::fs::read(root.join("settings.json")).ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         let defaults = haiku_store::settings::Settings::default();

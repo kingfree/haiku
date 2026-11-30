@@ -152,11 +152,7 @@ pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
                         .unwrap_or_default(),
                 ))
             },
-            p.bridge.lyrics.clone(),
-            Arc::new(crate::lyrics::Sources(p.bridge.source_host.clone())),
-            p.bridge.asr.clone(),
-            p.bridge.audio.clone(),
-            p.bridge.logs.clone(),
+            crate::lyrics::LyricsLoader::new(&p.bridge),
             move || {
                 if let Some(p) = reset.upgrade() {
                     p.lyrics.set(Arc::new(Lyrics::default()));
@@ -450,11 +446,7 @@ impl Presentation {
 // pre-generate the next track's word-level lyrics at lowest priority while the worker is idle.
 fn bind_lyrics(
     inputs: impl Fn() -> Option<(Option<Track>, u64, haiku_lyrics::service::Options)> + 'static,
-    service: Arc<haiku_lyrics::service::Service>,
-    origin: Arc<dyn haiku_lyrics::service::Origin>,
-    asr: Arc<haiku_asr::AsrService>,
-    audio: Arc<haiku_playback::RealAudio>,
-    logs: haiku_store::logs::Logs,
+    loader: crate::lyrics::LyricsLoader,
     reset: impl Fn() + 'static,
 ) {
     let request = computed(move || {
@@ -466,40 +458,13 @@ fn bind_lyrics(
         let Some((track, playback_generation, options)) = request.get() else {
             return;
         };
-        let generation = service.clear(track.clone());
+        let generation = loader.service.clear(track.clone());
         reset();
         if let Some(track) = track {
-            let service = service.clone();
-            let origin = origin.clone();
-            let asr = asr.clone();
-            let audio = audio.clone();
-            let logs = logs.clone();
-            let options: haiku_lyrics::service::Options = serde_json::from_value(options).unwrap();
+            let loader = loader.clone();
+            let options = serde_json::from_value(options).unwrap();
             spawn(async move {
-                let _ = background(async move {
-                    service
-                        .load_generation(track.clone(), options.clone(), origin, generation)
-                        .await;
-                    let snap = service.snapshot();
-                    let needs_ai = snap.generation == generation
-                        && snap.lyrics.as_ref().is_none_or(|l| !l.synced)
-                        && options.ai_lyrics_enabled
-                        && asr.is_model_ready(&options.ai_lyrics_model);
-                    if needs_ai {
-                        crate::lyrics::run_ai_lyrics(
-                            service,
-                            asr,
-                            audio,
-                            logs,
-                            track,
-                            playback_generation,
-                            generation,
-                            options,
-                        )
-                        .await;
-                    }
-                })
-                .await;
+                let _ = background(loader.load(track, options, playback_generation, generation)).await;
             });
         }
     });

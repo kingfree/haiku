@@ -1126,20 +1126,27 @@ impl PluginService {
     }
     /// Put any text on the system clipboard natively (see `copy_workspace_prompt`).
     pub async fn copy_text(text: String) -> Result<(), String> {
-        blocking(move || crate::plugin_workspace::copy_to_clipboard(&text))
-            .await
-            .map_err(|e| e.to_string())?
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            blocking(move || crate::plugin_workspace::copy_to_clipboard(&text))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        match nsh_core::element::set_clipboard(text).await {
+            nsh_core::element::ClipboardWrite::Failed => Err("系统拒绝写入剪贴板".into()),
+            _ => Ok(()),
+        }
     }
     /// Put a workspace's agent prompt on the system clipboard. Native, because the developer
     /// tools are a secondary window, where `Clipboard.writeText` does not reach the pasteboard.
     pub async fn copy_workspace_prompt(this: Instance<Self>, path: String) -> Result<(), String> {
         let root = this.with(|s| s.workspaces.clone());
-        blocking(move || {
+        let prompt = blocking(move || {
             let path = crate::plugin_workspace::resolve(&root, &path)?;
-            crate::plugin_workspace::copy_to_clipboard(&crate::plugin_workspace::prompt_of(&path)?)
-        })
-        .await
-        .map_err(|e| e.to_string())?
+            crate::plugin_workspace::prompt_of(&path)
+        }).await.map_err(|e| e.to_string())??;
+        Self::copy_text(prompt).await
     }
     /// Show a workspace directory in the system file manager.
     pub async fn reveal_workspace(this: Instance<Self>, path: String) -> Result<(), String> {
