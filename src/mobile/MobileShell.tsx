@@ -27,6 +27,7 @@ export function MobileShell() {
           </NavPage>;
           if (index() === 0) return <NavPage title="发现" headerVisible={false}>
             <If when={!!plugins.core()}><DiscoverPage core={plugins.core()!} snapshot={plugins.value()}
+              onSearch={() => selected.set(1)}
               active={selected() === index() && tab().stack.routes().length === 1}
               open={item => tab().stack.push({ kind: "detail", title: item.title, cover: item.cover })} /></If>
             <If when={plugins.core.loading()}><Text class="p-(--mobile-page-inset) text-muted-foreground">正在打开音乐库…</Text></If>

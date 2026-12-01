@@ -1,5 +1,10 @@
 import { cleanup, colorScheme, effect, resource, setColorScheme, signal } from "nsh";
 import { Core } from "haiku/native";
+// Allo (SIL OFL) ships a separate face for each weight used by the theme.
+import "../../../assets/fonts/allo/Allo-Regular.otf";
+import "../../../assets/fonts/allo/Allo-Medium.otf";
+import "../../../assets/fonts/allo/Allo-SemiBold.otf";
+import "../../../assets/fonts/allo/Allo-Bold.otf";
 import base from "./haiku.json";
 import { brandPalette, coverAccent, type Accent } from "./palette";
 export type { Accent } from "./palette";

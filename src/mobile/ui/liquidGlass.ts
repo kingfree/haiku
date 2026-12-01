@@ -1,4 +1,7 @@
-/** Refracts the tab icons and labels over the separately composited system material. */
+/** Opacity of the tab artwork sampled by the lens. */
+export const inactiveOpacity = 0.7;
+
+/** Refracts and tints the tab artwork over the separately composited system material. */
 export const liquidGlass = `
 struct Uniforms {
   centerX: f32,
@@ -8,6 +11,7 @@ struct Uniforms {
   press: f32,
   stretch: f32,
   tint: vec4f,
+  pill: vec4f,
   highlight: vec4f,
 }
 
@@ -16,8 +20,6 @@ const MAGNIFICATION = 1.15;
 const TRAVEL_STRETCH = 0.10;
 const EDGE_DEPTH = 8.0;
 const REFRACTION = 3.0;
-const DISPERSION = 0.40;
-const WASH_ALPHA = 0.12;
 const RIM_WIDTH = 1.2;
 const RIM_STRENGTH = 0.45;
 const GLINT_INSET = 2.4;
@@ -43,25 +45,24 @@ fn shade(uv: vec2f) -> vec4f {
   let coverage = clamp(0.5 - distance * nsh.scale, 0.0, 1.0);
   if (coverage == 0.0) { return original; }
 
-  var ink = original;
+  var inkAlpha = original.a;
   if (press > 0.0) {
     let edge = smoothstep(-EDGE_DEPTH, 0.0, distance) * press;
     let outward = sign(local) * max(q, vec2f(0.0));
     let normal = outward / max(length(outward), 0.001);
     let samplePoint = center + local / mix(1.0, MAGNIFICATION, press) - normal * REFRACTION * edge;
-    let fringe = normal * DISPERSION * edge;
-    let green = sample_content(samplePoint / nsh.size);
-    let red = sample_content((samplePoint + fringe) / nsh.size);
-    let blue = sample_content((samplePoint - fringe) / nsh.size);
-    let alpha = max(red.a, max(green.a, blue.a));
-    ink = vec4f(vec3f(red.r * red.a, green.g * green.a, blue.b * blue.a) / max(alpha, 0.00001), alpha);
+    inkAlpha = sample_content(samplePoint / nsh.size).a;
   }
 
-  let wash = vec4f(uniforms.tint.rgb, uniforms.tint.a * WASH_ALPHA * coverage);
+  // Undo the item's opacity while preserving antialiased glyph and icon edges.
+  let ink = vec4f(uniforms.tint.rgb, min(inkAlpha / ${inactiveOpacity}, 1.0));
   let rim = 1.0 - smoothstep(0.0, RIM_WIDTH, abs(distance));
   let upperArc = max(-local.y / halfSize.y, 0.0) * (1.0 - smoothstep(0.2, 1.0, abs(local.x) / halfSize.x));
   let glint = upperArc * (1.0 - smoothstep(0.0, GLINT_WIDTH, abs(distance + GLINT_INSET)));
-  let light = (rim * RIM_STRENGTH + glint * GLINT_STRENGTH) * uniforms.highlight.a * press * coverage;
-  return over(vec4f(uniforms.highlight.rgb, light), over(ink, wash));
+  let light = (rim * RIM_STRENGTH + glint * GLINT_STRENGTH) * uniforms.highlight.a * press;
+  let lens = over(ink, over(vec4f(uniforms.highlight.rgb, light), uniforms.pill));
+  let alpha = mix(original.a, lens.a, coverage);
+  let rgb = mix(original.rgb * original.a, lens.rgb * lens.a, coverage);
+  return vec4f(rgb / max(alpha, 0.00001), alpha);
 }
 `;

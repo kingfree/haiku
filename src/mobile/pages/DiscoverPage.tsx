@@ -1,9 +1,12 @@
-import { computed, Image, List, signal, Text, token, View, type ListRef } from "nsh";
-import { Button, Sheet } from "nsh/base";
+import { computed, createAnimatedValue, Image, List, signal, Text, token, View, type ListRef } from "nsh";
+import { Button } from "nsh/base";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../../state/plugins";
 import { artistCredit, createHome, playFeedTrack, shelfItems, type FeedItem, type HomeShelf } from "../../state/home";
 import { Icon } from "../../ui/Icon";
+import { focus } from "../../ui/Button";
+import { DiscoverSourceTabs } from "../ui/DiscoverSourceTabs";
+import { glassMaterial } from "../ui/glassSurface";
 import { tabBarClearance } from "../ui/GlassTabBar";
 
 const actionClass = "min-h-(--mobile-touch-target) min-w-(--mobile-touch-target) justify-center active:opacity-75";
@@ -14,12 +17,24 @@ function rowCount(shelves: HomeShelf[]) {
 
 /** The phone's two-column view of the selected source's real recommendations. */
 export function DiscoverPage(props: {
-  core: Core; snapshot: PluginSnapshot; active: boolean; open: (item: { title: string; cover?: string }) => void;
+  core: Core; snapshot: PluginSnapshot; active: boolean; onSearch: () => void;
+  open: (item: { title: string; cover?: string }) => void;
 }) {
   let list: ListRef | undefined;
   const home = createHome(props, rowCount, () => list?.scrollToOffset({ offset: 0, animated: false }));
   const items = computed(() => home.current()?.shelves.flatMap(shelfItems) ?? []);
-  const picking = signal(false), actionError = signal("");
+  const actionError = signal("");
+  const scrollY = createAnimatedValue(0);
+  const searchOffset = signal(token("mobile-search-height") + 2 * token("mobile-label-gap"));
+  const scrollRange = computed(() => [0, Math.max(1, searchOffset())]);
+  const tabsY = computed(() => scrollY.interpolate({
+    inputRange: scrollRange(), outputRange: [searchOffset(), 0], extrapolate: "clamp",
+  }));
+  const glassOpacity = computed(() => scrollY.interpolate({
+    inputRange: scrollRange(), outputRange: [0, 1], extrapolate: "clamp",
+  }));
+  const hasSources = () => home.state.available().length > 0;
+  const searchHitInset = () => (token("mobile-touch-target") - token("mobile-search-height")) / 2;
   const source = () => home.state.available().find(s => s.id === home.state.selected());
   async function open(card: FeedItem) {
     actionError.set("");
@@ -32,25 +47,27 @@ export function DiscoverPage(props: {
     } catch (e) { actionError.set(String(e)); }
   }
   async function choose(id: string) {
-    picking.set(false);
+    if (id === home.state.selected()) return;
     actionError.set("");
     try { await home.state.select(id); } catch (e) { actionError.set(String(e)); }
   }
   return <View class="flex-1 bg-background">
-    <View class="flex-row items-center justify-between p-(--mobile-page-inset)">
-      <Text role="header" class="font-bold text-foreground" style={{ fontSize: token("mobile-title-size") }}>发现</Text>
-      <If when={!!source()}><Button class={actionClass} accessibilityLabel="选择音乐来源" onPress={() => picking.set(true)}>
-        <View class="flex-row items-center gap-(--mobile-label-gap)">
-          <Text class="text-foreground">{source()?.title}</Text><Icon name="down" small />
-        </View>
-      </Button></If>
-    </View>
     <List ref={node => { list = node; }} class="flex-1" each={items()} keyExtractor={card => card.key}
-      numColumns={columns} estimatedItemSize={token("mobile-feed-estimate")}
-      contentStyle={{ paddingHorizontal: token("mobile-page-inset"), paddingBottom: tabBarClearance(), gap: token("mobile-card-gap") }}
+      numColumns={columns} scrollValue={scrollY} estimatedItemSize={token("mobile-feed-estimate")}
+      contentStyle={{ paddingHorizontal: token("mobile-page-inset"),
+        paddingBottom: tabBarClearance(), gap: token("mobile-card-gap") }}
       refreshing={home.refreshing()} onRefresh={() => { if (source() && !home.loading()) home.refresh(); }}
       onLoadMore={home.requestMore}
       header={<View>
+        <View class="py-(--mobile-label-gap)" onLayout={e => searchOffset.set(e.bounds.size.height)}>
+          <Button accessibilityLabel="搜索歌曲、歌手、歌单" onPress={props.onSearch}
+            hitSlop={{ top: searchHitInset(), bottom: searchHitInset() }}
+            class={`h-(--mobile-search-height) flex-row items-center px-(--mobile-card-gap) gap-(--mobile-label-gap) rounded-full bg-muted active:opacity-75 ${focus}`}>
+            <Icon name="search" class="size-(--mobile-header-icon-size)" color="muted-foreground" />
+            <Text class="text-muted-foreground" style={{ fontSize: token("mobile-header-text-size"), numberOfLines: 1 }}>搜索歌曲、歌手、歌单…</Text>
+          </Button>
+        </View>
+        <If when={hasSources()}><View class="h-(--mobile-source-tabs-height) pointer-events-none" /></If>
         <If when={!source()}><Text class="text-muted-foreground">暂无音乐来源。请前往「我的」添加来源。</Text></If>
         <If when={home.loading() && !home.current() && !home.refreshing()}><Text class="text-muted-foreground">正在加载推荐…</Text></If>
         <If when={!!home.current() && !items().length && !home.loading()}><Text class="text-muted-foreground">此来源暂无推荐内容</Text></If>
@@ -80,18 +97,13 @@ export function DiscoverPage(props: {
         </If>
       </Button>}
     </List>
-    <Sheet open={picking()} side="bottom" accessibilityLabel="选择音乐来源"
-      onOpenChange={({ open }) => picking.set(open)} backdropClass="bg-foreground/40"
-      popupClass="bg-background rounded-t-(--radius-surface) p-(--mobile-page-inset)">
-      <Text role="header" class="font-semibold text-foreground">选择音乐来源</Text>
-      <Each of={home.state.available()} key={s => s.id}>{s =>
-        <Button class={actionClass} onPress={() => void choose(s().id)}>
-          <View class="flex-row items-center justify-between">
-            <Text class="text-foreground">{s().title}</Text>
-            <If when={s().id === home.state.selected()}><Icon name="check" color="primary" /></If>
-          </View>
-        </Button>
-      }</Each>
-    </Sheet>
+    <If when={hasSources()}>
+      <View class="absolute top-0 left-0 right-0 px-(--mobile-page-inset)"
+        style={{ pointerEvents: "box-none", transform: [{ translateY: tabsY() }] }}>
+        <View class="absolute inset-0 border-b border-border pointer-events-none"
+          style={{ ...glassMaterial(), opacity: glassOpacity() }} />
+        <DiscoverSourceTabs sources={home.state.available()} selected={home.state.selected()} onSelect={choose} />
+      </View>
+    </If>
   </View>;
 }

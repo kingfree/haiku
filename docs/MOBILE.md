@@ -56,7 +56,7 @@ mount(platform.desktop ? AppShell : MobileShell);
 | 位置 | 左右距屏幕边 `mobile-tabbar-inset` 20pt；底部距安全区上沿 `mobile-tabbar-gap` 8pt |
 | 尺寸 | 高 `mobile-tabbar-height` 64pt，圆角为高度一半（`rounded-full`） |
 | 条目 | 等分宽度；图标 24pt 在上，标签 10pt medium 在下，间距 2pt；未选中 `foreground` 70%，选中 `primary` |
-| 选中指示 | 胶囊内一块小胶囊（四周内缩 4pt，全圆角），品牌色淡染 |
+| 选中指示 | 胶囊内一块中性高光小胶囊（`mobile-glass-pill`，四周内缩 4pt，全圆角），覆盖的图文使用品牌色 |
 | 内容避让 | 页面滚动内容底部留 `mobile-tabbar-clearance` = 高度 + 间距 + 16pt，另加底部安全区 |
 
 材质（从下到上三层）：
@@ -65,7 +65,7 @@ mount(platform.desktop ? AppShell : MobileShell);
 2. **条目层**：图标和标签。整层包在 `ShaderEffect` 里。
 3. **透镜**：着色器在指示器位置画一个"水滴"，读取条目层的画面（`sample_content`），然后：
    - 透镜内部放大约 1.15 倍；
-   - 边缘按到边缘的距离做折射偏移，加极轻的色散；
+   - 边缘按到边缘的距离做折射偏移；透镜覆盖到的图标和文字实时变为全不透明的 `primary`，边缘平滑过渡到 70% 的 `foreground`；
    - 顶部有一道弧形高光，边缘有一圈亮边。
 
 交互（全部用动画值驱动，跑在 UI 线程上，JS 只在开始和结束时介入）：
@@ -73,9 +73,13 @@ mount(platform.desktop ? AppShell : MobileShell);
 - **静止**：透镜退化为普通选中指示（`press` = 0，不做折射）。
 - **按下**：`press` 弹簧到 1，透镜放大（横 1.2、纵 1.35，可以超出胶囊，用 `maxSampleOffset` 留余量），露出折射效果。
 - **拖拽**：`pan.x` 让透镜跟手，限制在胶囊内；透镜下的图标被实时放大折射。拖动速度让透镜沿运动方向略微拉长，停下时回弹。
-- **松手 / 点按**：吸附到最近的 Tab（弹簧），`press` 回 0，然后才调用 `onChange`。点按时透镜从旧位置滑到新位置，同样有拉长和回弹。
+- **松手 / 点按**：确定目标 Tab 时立即切换页面，同时透镜从当前位置弹向目标，`press` 回到 0。取消拖拽时透镜回到当前 Tab。
 - 系统开启"减少动态效果"时：没有折射和形变，只做滑动。
 - 无障碍：每个条目是 `role="tab"`，有标签，有选中状态。
+
+### 3.2 发现页搜索与来源导航
+
+搜索入口位于双列列表头部，高 36pt，上下各留 6pt。点击切到搜索 Tab，上滚时随列表离屏。下一行是 38pt 高的来源导航，当前来源用 16pt 粗体，其余用 14pt 次要文字。放不下的来源收进右侧玻璃菜单。列表头按导航行高度留位；来源行位移和整宽玻璃背板的透明度由原生滚动值驱动，滚过搜索区后固定在安全区顶部。搜索入口、来源与更多按钮通过 `hitSlop` 扩展触控范围。
 
 ## 4. 交互与视觉
 
@@ -96,6 +100,12 @@ mount(platform.desktop ? AppShell : MobileShell);
 ```sh
 nsh run --target android   # 已启动的模拟器（arm64）
 nsh run --target ios
+```
+
+在仓库根目录运行以下命令，可直接用 macOS 原生窗口预览 `MobileShell` 和玻璃底栏。窗口初始大小为 390×844 pt，使用 Mac 的系统材质和安全区。
+
+```sh
+nsh run MobilePreview.tsx --target macos --window-size 390x844
 ```
 
 ## 7. 里程碑

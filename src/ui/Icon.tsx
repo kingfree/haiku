@@ -1,4 +1,5 @@
 import { Image, token } from "nsh";
+import more from "../../assets/icons/more-horiz.svg";
 const home = "asset:/ui/icons/home-simple.svg";
 const grid = "asset:/ui/icons/view-grid.svg";
 const radio = "asset:/ui/icons/antenna.svg";
@@ -34,7 +35,6 @@ const sync = "asset:/ui/icons/refresh-double.svg";
 const keyboard = "asset:/ui/icons/key-command.svg";
 const code = "asset:/ui/icons/code-brackets.svg";
 const edit = "asset:/ui/icons/edit-pencil.svg";
-const more = "asset:/ui/icons/more-horiz.svg";
 const trash = "asset:/ui/icons/trash.svg";
 const minus = "asset:/ui/icons/minus.svg";
 const square = "asset:/ui/icons/square.svg";
