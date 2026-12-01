@@ -1,23 +1,5 @@
 //! macOS media session and display sleep assertion. Runs AppKit/MediaPlayer on main queue.
-use serde::{Deserialize, Serialize};
-
-#[derive(Deserialize, Serialize, Default)]
-#[serde(default)]
-pub struct MediaInfo {
-    pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lyrics: Option<String>,
-    pub artist: String,
-    pub album: String,
-    pub duration: f64,
-    pub position: f64,
-    pub playing: bool,
-    /// Local cached image; HTTP/credentials are resolved by the parent.
-    pub artwork_path: Option<String>,
-    pub can_next: bool,
-    pub can_previous: bool,
-    pub favorite: bool,
-}
+pub use haiku_model::MediaInfo;
 
 #[cfg(target_os = "macos")]
 mod mac {

@@ -20,6 +20,13 @@ pub(crate) fn apply_into(tokens: &mut nsh_core::element::Tokens, cover: Option<&
             &fallback
         }
     };
+    // The mobile transport keeps white type even when the desktop palette chooses a light cover.
+    let mobile_shade = |c: RgbaColor| {
+        let channel = |v: u8| if theme.is_light { (f32::from(v) * 0.32).round() as u8 } else { v };
+        adaptive(RgbaColor::new(channel(c.r), channel(c.g), channel(c.b), 255))
+    };
+    tokens.set_color("mobile-player-shade-top", mobile_shade(theme.shade_top));
+    tokens.set_color("mobile-player-shade-bottom", mobile_shade(theme.shade_bottom));
     tokens.set_color("now-playing-background", adaptive(theme.background));
     tokens.set_color("now-playing-shade-top", adaptive(theme.shade_top));
     tokens.set_color("now-playing-shade-bottom", adaptive(theme.shade_bottom));

@@ -1,4 +1,5 @@
-import { platform, signal, Text, View } from "nsh";
+import { audioSettings, EQ_RANGE, bands, signed } from "../state/audioSettings";
+import { platform, Text, View } from "nsh";
 import type { createSettings } from "../state/settings";
 import {
   EqualizerBand,
@@ -13,39 +14,8 @@ import {
 import { Button } from "../ui/Button";
 import { Field } from "../ui/LibraryControls";
 import { ActionMenu, Dialog } from "../ui/Surfaces";
-const presets = [
-  { id: "flat", name: "平坦", gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { id: "pop", name: "流行", gains: [-1, 0, 2, 3, 2, 0, -1, -1, 1, 2] },
-  { id: "rock", name: "摇滚", gains: [4, 3, 1, -1, -2, 0, 2, 3, 4, 4] },
-  { id: "jazz", name: "爵士", gains: [3, 2, 1, 2, -1, -1, 0, 1, 2, 3] },
-  { id: "classical", name: "古典", gains: [3, 2, 0, 0, 0, 0, -1, -1, -2, -3] },
-  { id: "vocal", name: "人声", gains: [-2, -2, -1, 2, 4, 4, 3, 1, 0, -1] },
-  { id: "bass", name: "低音增强", gains: [7, 6, 4, 2, 0, 0, 0, 0, 0, 0] },
-  { id: "treble", name: "高音增强", gains: [0, 0, 0, 0, 0, 1, 2, 4, 5, 6] },
-];
-/** Short labels under the faders; the unit sits once under the scale. */
-const bands = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
-const EQ_RANGE = 12;
-const signed = (v: number, digits = 1) =>
-  Math.abs(v) < 0.05 ? (0).toFixed(digits) : `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(digits)}`;
 export function PlaybackSettings(props: { settings: ReturnType<typeof createSettings> }) {
-  const e = () => props.settings.value()!.audioEffects;
-  const update = (patch: unknown) => void props.settings.update({ audioEffects: patch });
-  const name = signal("");
-  const saving = signal(false);
-  const deleting = signal<string | null>(null);
-  const allPresets = () => [...presets, ...e().customPresets];
-  const currentPreset = () => e().customPresets.find((p) => p.id === e().presetId);
-  const savePreset = () => {
-    const trimmed = name().trim();
-    if (!trimmed) return;
-    const id = `custom:${Date.now()}`;
-    update({
-      presetId: id,
-      customPresets: [...e().customPresets, { id, name: trimmed, gains: [...e().bandGainsDb] }],
-    });
-    saving.set(false);
-  };
+  const { e, update, name, saving, deleting, allPresets, currentPreset, savePreset, select, overwrite, setBand, remove, reset } = audioSettings(props);
   return (
     <View class="flex-col gap-6" testID="playback-settings">
       <SettingSection title="均衡器">
@@ -61,10 +31,7 @@ export function PlaybackSettings(props: { settings: ReturnType<typeof createSett
             label="均衡器预设"
             value={e().presetId}
             items={allPresets().map((p) => ({ value: p.id, title: p.name }))}
-            onChange={(id) => {
-              const p = allPresets().find((p) => p.id === id);
-              if (p) update({ presetId: id, bandGainsDb: p.gains });
-            }}
+            onChange={select}
           />
           <ActionMenu
             label="…"
@@ -82,15 +49,7 @@ export function PlaybackSettings(props: { settings: ReturnType<typeof createSett
                 label: "覆盖当前预设",
                 disabled: !currentPreset(),
                 separatorBefore: true,
-                onSelect: () => {
-                  const current = currentPreset();
-                  if (!current) return;
-                  update({
-                    customPresets: e().customPresets.map((p) =>
-                      p.id === current.id ? { ...p, gains: [...e().bandGainsDb] } : p,
-                    ),
-                  });
-                },
+                onSelect: overwrite,
               },
               {
                 label: "删除预设…",
@@ -112,11 +71,7 @@ export function PlaybackSettings(props: { settings: ReturnType<typeof createSett
                   value={e().bandGainsDb[i]}
                   min={-EQ_RANGE}
                   max={EQ_RANGE}
-                  onChange={(value) => {
-                    const gains = [...e().bandGainsDb];
-                    gains[i] = value;
-                    update({ bandGainsDb: gains, presetId: currentPreset()?.id ?? "" });
-                  }}
+                  onChange={value => setBand(i, value)}
                 />
               ))}
             </View>
@@ -201,17 +156,7 @@ export function PlaybackSettings(props: { settings: ReturnType<typeof createSett
             label="重置音效"
             size="sm"
             variant="destructive"
-            onPress={() =>
-              update({
-                bandGainsDb: Array(10).fill(0),
-                presetId: "flat",
-                autoPreamp: true,
-                preampDb: 0,
-                stereoWidth: 1,
-                balance: 0,
-                mono: false,
-              })
-            }
+            onPress={reset}
           />
         </SettingRow>
       </SettingSection>
@@ -250,15 +195,7 @@ export function PlaybackSettings(props: { settings: ReturnType<typeof createSett
           <Button
             label="确认删除预设"
             variant="destructive"
-            onPress={async () => {
-              await props.settings.update({
-                audioEffects: {
-                  presetId: e().presetId === deleting() ? "" : e().presetId,
-                  customPresets: e().customPresets.filter((p) => p.id !== deleting()),
-                },
-              });
-              if (!props.settings.error()) deleting.set(null);
-            }}
+            onPress={remove}
           />
         </View>
       </Dialog>

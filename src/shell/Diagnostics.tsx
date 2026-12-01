@@ -1,4 +1,5 @@
-import { cleanup, List, resource, signal, Text, token, View } from "nsh";
+import { logViewer, PAGE, entryKey, type LogEntry } from "../state/diagnostics";
+import { cleanup, List, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { Core } from "haiku/native";
 import { Button, focus } from "../ui/Button";
@@ -7,42 +8,21 @@ import { SettingRow, SettingSection, SettingSelect, SettingSwitchRow } from "../
 import { ActionMenu } from "../ui/Surfaces";
 import { clock, copyText, FilterField, Pane, Pill, Placeholder, prettyBody, type Tone } from "./devtools/Kit";
 import type { createSettings } from "../state/settings";
-import { Dialog, Menu, MenuItem } from "../ui/Surfaces";
+import { Dialog } from "../ui/Surfaces";
 import { localDateTime } from "../ui/dateTime";
 import { AboutContent } from "./About";
 import { BackupSettings } from "./BackupSettings";
 
-const PAGE = 100;
+
 const levels = [{ id: "", label: "全部" }, { id: "info", label: "信息" }, { id: "warn", label: "警告" }, { id: "error", label: "错误" }];
 const levelPills: Record<string, { tone: Tone; label: string }> = {
   debug: { tone: "muted", label: "调试" }, info: { tone: "muted", label: "信息" },
   warn: { tone: "warning", label: "警告" }, error: { tone: "destructive", label: "错误" },
 };
-interface LogEntry { time: string; channel: string; level: string; source: string; session: number; message: string; detail?: string }
-const entryKey = (e: LogEntry) => `${e.time}|${e.session}|${e.source}|${e.message.slice(0, 64)}`;
-
 /** Newest first, loaded continuously as the list nears its end; filtering and redaction come
  * from Rust. Copy, export and clear are explicit actions in the overflow menu. */
 export function LogsView(props: { core: Core; fill?: boolean; sources?: { value: string; title: string }[] }) {
-  const service = props.core.logs;
-  const revision = signal(0), channel = signal(""), level = signal(""), source = signal(""), query = signal("");
-  const limit = signal(PAGE), expanded = signal<Set<string>>(new Set());
-  const confirming = signal(false), error = signal("");
-  cleanup(service.onChange(() => revision.update((v) => v + 1)));
-  const filter = () => ({ channel: channel(), level: level(), source: source(), query: query() });
-  const filtered = () => !!(channel() || level() || source() || query());
-  const refilter = (apply: () => void) => { apply(); limit.set(PAGE); };
-  const result = resource(
-    () => ({ revision: revision(), filter: filter(), limit: limit() }),
-    (input) => service.page(input.filter, 0, input.limit),
-  );
-  // Keep the rows on screen while the next window of rows loads.
-  let last: { total: number; items: LogEntry[] } = { total: 0, items: [] };
-  const data = () => { const next = result() as typeof last | undefined; if (next) last = next; return last; };
-  const loading = () => result.loading();
-  async function act(action: () => Promise<unknown>) {
-    try { await action(); error.set(""); } catch (e) { error.set(String(e)); }
-  }
+  const { service, channel, level, source, query, limit, expanded, confirming, error, filter, filtered, refilter, result, data, loading, act } = logViewer(props);
   const toggle = (key: string) => expanded.update((previous) => {
     const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next;
   });

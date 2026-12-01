@@ -1,4 +1,5 @@
-import { cleanup, effect, Image, platform, signal, Text, token, View, type ViewRef } from "nsh";
+import { sourceLogin, pickPlugin, deletePlugin } from "../state/pluginSettings";
+import { Image, platform, signal, Text, token, View, type ViewRef } from "nsh";
 import { PluginService } from "haiku/native";
 import { Button as BaseButton, Popover } from "nsh/base";
 import { isAvailable as desktopAvailable, Menu as DesktopMenu } from "nsh/desktop";
@@ -15,88 +16,7 @@ import type { PluginDescriptor, PluginsState, SourceRecord } from "../state/plug
 import { AutomationDialog } from "./AutomationDialog";
 
 export function SourceLogin(props: { state: PluginsState; initialPlugin: string; initialSource?: SourceRecord; initialMethod?: string; lockedPlugin?: boolean; onClose: () => void }) {
-  const plugin = signal(props.initialPlugin), method = signal(props.initialMethod ?? ""), values = signal<Record<string, string>>(Object.fromEntries(
-    Object.entries(props.initialSource?.connection ?? {}).filter(([, value]) => value !== "[REDACTED]")
-  ));
-  let session: string | null = null;
-  const presentation = signal<Record<string, unknown>>({});
-  const phone = signal(""), code = signal(""), cookie = signal(""), pageUrl = signal("");
-  const cooldown = signal(0), variant = signal(""), qrStatus = signal(""), qrExpired = signal(false);
-  let closed = false, generation = 0;
-  const descriptor = () => props.state.value().packages.find(p => p.id === plugin());
-  const activeMethod = () => method() || descriptor()?.authMethods[0] || "";
-  const fields = () => descriptor()?.connection?.fields
-    ?? descriptor()?.auth?.password?.fields ?? {};
-  async function cancel() {
-    generation++;
-    const id = session; session = null;
-    if (id) await props.state.core()?.sources.cancelLogin(id);
-  }
-  cleanup(() => { closed = true; void cancel(); });
-  effect(() => {
-    const count = cooldown();
-    if (count > 0) {
-      const timer = setTimeout(() => cooldown.set(Math.max(0, cooldown() - 1)), 1000);
-      return () => clearTimeout(timer);
-    }
-  });
-  async function step(action: string, input: unknown) {
-    return props.state.run(async c => {
-      let id = session;
-      if (!id) {
-        id = await c.sources.beginLogin(plugin());
-        if (closed) { await c.sources.cancelLogin(id); return; }
-        session = id;
-      }
-      const result = await c.sources.loginStep(id, action, input) as {
-        done: boolean; result: Record<string, unknown>;
-      };
-      if (result.done) { session = null; props.onClose(); }
-      return result;
-    });
-  }
-  async function startQr() {
-    await cancel();
-    const revision = generation;
-    qrExpired.set(false);
-    qrStatus.set("正在生成二维码…");
-    const start = await step("qrcode.start", variant() || Object.keys(descriptor()?.auth?.qrcode?.variants ?? {})[0] || "");
-    if (!start || closed || revision !== generation) return;
-    presentation.set(start.result); qrStatus.set("请使用手机扫码");
-    while (!closed && revision === generation && session) {
-      const poll = await step("qrcode.poll", null);
-      if (closed || revision !== generation) return;
-      if (!poll) { qrStatus.set("登录中断，请重试"); break; }
-      if (poll.done) break;
-      const status = String(poll.result.status);
-      qrStatus.set(status === "scanned" ? "已扫描，请在手机上确认"
-        : status === "expired" ? "二维码已过期，请刷新" : "请使用手机扫码");
-      if (status === "expired") { qrExpired.set(true); break; }
-    }
-  }
-  let qrKey = "";
-  effect(() => {
-    if (!descriptor() || descriptor()?.connection || activeMethod() !== "qrcode") return;
-    const key = `${plugin()}:${variant() || Object.keys(descriptor()?.auth?.qrcode?.variants ?? {})[0] || ""}`;
-    if (key !== qrKey) { qrKey = key; void startQr(); }
-  });
-  async function submit() {
-    if (descriptor()?.connection) {
-      await props.state.run(async c => {
-        const id = c.sources.beginConnection(); session = id;
-        try { await c.sources.connect(plugin(), values(), props.initialSource?.displayName ?? null, id); props.onClose(); }
-        finally { await c.sources.cancelLogin(id); session = null; }
-      });
-    } else if (activeMethod() === "web") {
-      const cookies = cookie().split(';').map(part => {
-        const at = part.indexOf('=');
-        return { name: part.slice(0, at).trim(), value: part.slice(at + 1).trim() };
-      }).filter(part => part.name);
-      await step("web", { url: pageUrl() || descriptor()?.auth?.web?.url, cookies });
-    } else if (activeMethod() === "cookie") await step("cookie", cookie());
-    else if (activeMethod() === "sms") await step("sms.verify", code());
-    else await step("password", values());
-  }
+  const { plugin, method, values, presentation, phone, code, cookie, pageUrl, cooldown, variant, qrStatus, qrExpired, descriptor, activeMethod, fields, cancel, startQr, submit, sendSms, selectMethod } = sourceLogin(props);
   const heading = () => {
     if (props.initialSource) return "编辑连接";
     if (props.lockedPlugin) {
@@ -120,7 +40,7 @@ export function SourceLogin(props: { state: PluginsState; initialPlugin: string;
         items={descriptor()?.authMethods.map(id => ({ value: id, title: ({
           qrcode: "二维码", sms: "短信", password: "账号密码", cookie: "Cookie", web: "网页登录",
         } as Record<string, string>)[id] })) ?? []}
-        onChange={id => { void cancel(); method.set(id); cooldown.set(0); presentation.set({}); }} />
+        onChange={selectMethod} />
     </If>
     <If when={!!descriptor()?.connection || (method() || descriptor()?.authMethods[0]) === "password"}>
       <Each of={Object.entries(fields()).sort(([, a], [, b]) => Number(a.type === "secret") - Number(b.type === "secret"))} key={entry => entry[0]}>{entry => <Field
@@ -139,8 +59,7 @@ export function SourceLogin(props: { state: PluginsState; initialPlugin: string;
     <If when={activeMethod() === "sms"}>
       <Field label="手机号" value={phone()} onChange={value => phone.set(value)} />
       <Button label={cooldown() ? `${cooldown()} 秒后重试` : "发送验证码"}
-        disabled={cooldown() > 0 || props.state.busy()} onPress={() => void step("sms.send", phone())
-          .then(result => { if (result) cooldown.set(Number(result.result.cooldown ?? 60)); })} />
+        disabled={cooldown() > 0 || props.state.busy()} onPress={() => void sendSms()} />
       <Field label="验证码" value={code()} onChange={value => code.set(value)} />
     </If>
     <If when={(method() || descriptor()?.authMethods[0]) === "qrcode"}>
@@ -232,10 +151,7 @@ export function PluginsSettings(props: { state: PluginsState; initialLogin?: str
     pkg.kind === "library" ? !s.needsLogin && !!s.connection : !s.needsLogin || !!s.user
   );
   async function pick(kind: string) {
-    await props.state.run(async c => {
-      const path = await PluginService.pickImport(kind);
-      if (path) await c.plugins.importPackage(path);
-    });
+    await props.state.run(c => pickPlugin(c, kind));
   }
   async function openLogin(pkg: PluginDescriptor, source?: SourceRecord) {
     if (!pkg.enabled) {
@@ -384,8 +300,7 @@ export function PluginsSettings(props: { state: PluginsState; initialLogin?: str
       <View class="flex-row justify-end gap-2"><Button label="取消" onPress={() => removing.set(null)} />
         <Button label="删除" variant="destructive" onPress={() => void props.state.run(async c => {
           const target = removing()!;
-          for (const s of uses(target)) await c.sources.remove(s.sourceId);
-          await c.plugins.deletePackage(target);
+          await deletePlugin(props.state, c, target);
           removing.set(null);
         })} /></View>
     </Dialog>

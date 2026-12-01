@@ -1,4 +1,4 @@
-//! Native lifecycle only; media center and status item return in M1-05.
+//! Native lifecycle and system media integration.
 pub fn initialize() {
     #[cfg(target_os = "macos")]
     haiku_macos::lifecycle::install_async();
@@ -45,6 +45,14 @@ mod xwayland {
 #[cfg(target_os = "linux")]
 mod gtk_controls;
 
+#[cfg(any(target_os = "macos", target_os = "android", target_os = "ios"))]
+mod media_session;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod media_mobile;
+#[cfg(target_os = "android")]
+mod media_android;
+#[cfg(target_os = "ios")]
+mod media_ios;
 #[cfg(target_os = "macos")]
 mod media;
 #[cfg(target_os = "macos")]
@@ -70,6 +78,23 @@ pub(crate) fn initialize_media(
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     desktop_lyrics_window::initialize(bridge, settings, native);
     #[cfg(any(target_os = "android", target_os = "ios"))]
+    if native { media_mobile::initialize(&bridge); }
+    #[cfg(target_os = "ios")]
+    {
+        use nsh_core::prelude::*;
+        use objc2::MainThreadMarker;
+        let _ = (settings, native);
+        effect(move || {
+            let active = bridge.settings.get().prevent_screen_sleep_on_player
+                && bridge.state.get().status == haiku_playback::Status::Playing
+                && lifecycle() != nsh_core::platform::Lifecycle::Background;
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                let main = MainThreadMarker::new().expect("running on the main queue");
+                objc2_ui_kit::UIApplication::sharedApplication(main).setIdleTimerDisabled(active);
+            });
+        });
+    }
+    #[cfg(target_os = "android")]
     let _ = (bridge, settings, native);
 }
 pub(crate) fn clear_media() {

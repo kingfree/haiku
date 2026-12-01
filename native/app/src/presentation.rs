@@ -48,6 +48,22 @@ pub(crate) struct Presentation {
 pub(crate) fn get() -> Option<Rc<Presentation>> {
     global::<Option<Rc<Presentation>>>().get()
 }
+/// Artwork blur in logical points; zero displays the original cover.
+#[derive(Clone, Copy, Debug, PartialEq, Props)]
+pub struct NowPlayingArtworkProps {
+    /// Radius applied to the decoded image.
+    #[prop(default)]
+    pub blur: Prop<f32>,
+}
+/// Resolved player artwork, including library files and source-provided replacements.
+#[component]
+pub fn NowPlayingArtwork(props: NowPlayingArtworkProps) -> impl IntoElement {
+    let artwork = get().expect("Core.open before NowPlayingArtwork").artwork;
+    view().absolute().inset_0().child(when(
+        move || !artwork.with(String::is_empty),
+        move || image(move || artwork.get()).size_full().object_fit(nsh_core::ResizeMode::Cover).blur_radius(px(props.blur.get())),
+    ))
+}
 pub(crate) fn apply_cover_into(tokens: &mut nsh_core::element::Tokens) {
     if let Some(p) = get() {
         let theme = p.cover_theme.borrow().clone();

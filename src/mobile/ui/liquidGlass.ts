@@ -21,10 +21,10 @@ const TRAVEL_STRETCH = 0.10;
 const EDGE_DEPTH = 8.0;
 const REFRACTION = 3.0;
 const RIM_WIDTH = 1.2;
-const RIM_STRENGTH = 0.45;
+const RIM_STRENGTH = 0.225;
 const GLINT_INSET = 2.4;
 const GLINT_WIDTH = 1.4;
-const GLINT_STRENGTH = 0.80;
+const GLINT_STRENGTH = 0.40;
 
 fn over(front: vec4f, back: vec4f) -> vec4f {
   let behind = back.a * (1.0 - front.a);

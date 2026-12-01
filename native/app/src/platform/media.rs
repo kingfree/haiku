@@ -1,6 +1,7 @@
 //! System callbacks return through a channel before entering the normal Controller.
 use crate::core::CoreBridge;
-use haiku_playback::{Command, Mode, Status};
+use haiku_playback::{Command, Mode};
+use super::media_session::{self, Snapshot};
 use nsh_core::prelude::*;
 use std::{rc::Rc, time::Duration};
 
@@ -175,15 +176,19 @@ pub(super) fn initialize(
     });
     // One consumer preserves main-queue ordering, including rapid pause/seek/close.
     enum Update {
-        Info(Option<haiku_macos::system::MediaInfo>),
+        Info(Option<(Snapshot, String)>),
         Awake(bool),
     }
     let (updates, mut pending) = tokio::sync::mpsc::unbounded_channel();
+    let artwork_root = bridge.artwork_root.clone();
     spawn(async move {
         while let Some(update) = pending.recv().await {
+            let root = artwork_root.clone();
             let _ = blocking(move || match update {
-                Update::Info(Some(info)) => {
-                    haiku_macos::system::media_update(info);
+                Update::Info(Some((mut snapshot, identity))) => {
+                    snapshot.info.artwork_path = snapshot.info.artwork_path.as_deref()
+                        .and_then(|path| media_session::thumbnail(&root, &identity, path));
+                    haiku_macos::system::media_update(snapshot.at_delivery());
                     #[cfg(debug_assertions)]
                     log::info!(
                         "Media center snapshot {}",
@@ -226,11 +231,7 @@ pub(super) fn initialize(
             None
         };
         let key = (
-            s.current.clone(),
-            s.status,
-            s.buffering,
-            s.timeline_revision,
-            s.next_index,
+            media_session::key(&s),
             s.mode,
             favorite,
             artwork.clone(),
@@ -240,32 +241,14 @@ pub(super) fn initialize(
             return;
         }
         last.replace(Some(key));
-        let info = s.current.map(|track| haiku_macos::system::MediaInfo {
-            title: track.title,
-            lyrics,
-            artist: track
-                .artists
-                .iter()
-                .map(|a| match a {
-                    haiku_model::Artist::Name(n) | haiku_model::Artist::Entity { name: n, .. } => {
-                        n.as_str()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" / "),
-            album: track.album.map(|a| a.title).unwrap_or_default(),
-            duration: track.duration.unwrap_or(0.),
-            position: controller.position_snapshot(),
-            playing: s.status == Status::Playing && !s.buffering,
-            artwork_path: artwork.or_else(|| {
-                track
-                    .cover
-                    .filter(|p| !p.starts_with("http"))
-                    .map(|p| p.strip_prefix("file://").unwrap_or(&p).to_owned())
-            }),
-            can_next: s.next_index.is_some(),
-            can_previous: s.index >= 0,
-            favorite,
+        let info = Snapshot::new(&s, &controller).map(|mut snapshot| {
+            let track = s.current.as_ref().unwrap();
+            snapshot.info.lyrics = lyrics;
+            snapshot.info.favorite = favorite;
+            snapshot.info.artwork_path = artwork.or_else(|| track.cover.as_deref()
+                .filter(|path| !path.starts_with("http"))
+                .map(|path| path.strip_prefix("file://").unwrap_or(path).to_owned()));
+            (snapshot, media_session::art_key(track))
         });
         let _ = info_updates.send(Update::Info(info));
     });
@@ -315,13 +298,6 @@ mod tests {
 }
 fn remote_command(data: &serde_json::Value, mode: Mode) -> Option<Command> {
     Some(match data["kind"].as_str()? {
-        "play" => Command::Resume,
-        "pause" => Command::Pause,
-        "toggle" => Command::Toggle,
-        "stop" => Command::Stop,
-        "next" => Command::Next,
-        "previous" => Command::Previous,
-        "seek" => Command::Seek(data["position"].as_f64()?),
         "repeat" => Command::SetMode(match data["mode"].as_i64()? {
             1 => Mode::RepeatOne,
             2 => Mode::RepeatAll,
@@ -336,6 +312,6 @@ fn remote_command(data: &serde_json::Value, mode: Mode) -> Option<Command> {
         } else {
             Mode::Shuffle
         }),
-        _ => return None,
+        kind => return media_session::transport(kind, data["position"].as_f64()),
     })
 }

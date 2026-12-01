@@ -3,8 +3,7 @@ import { PluginService, type Core } from "haiku/native";
 import { Button } from "../ui/Button";
 import { ErrorState, RecommendationCard, type RecommendationPreview } from "../ui/Discovery";
 
-import type { HomeEntry } from "../state/home";
-const playable = (entry:HomeEntry) => ["playlist","radio","album","toplist","program"].includes(entry.to.reference.kind);
+import { playableEntryType, playHomeEntry, type HomeEntry } from "../state/home";
 
 /** Radio entries only start a station; collections also expose detail navigation. */
 export function HomeEntries(props:{
@@ -12,7 +11,7 @@ export function HomeEntries(props:{
 }) {
   const pending=signal(""),error=signal(""),failed=signal<HomeEntry|null>(null);
   const previews=signal<Record<string,RecommendationPreview>>({});
-  let generation=0,previewGeneration=0,closed=false;
+  let previewGeneration=0,closed=false;
   cleanup(()=>{closed=true;});
   // New entries (a refreshed feed replacing its cached copy) or leaving the page only discard
   // previews. A play in progress is the user's explicit request and still replaces the queue.
@@ -21,8 +20,8 @@ export function HomeEntries(props:{
     previewGeneration++;previews.set({});
     untracked(()=>{if(!pending()){error.set("");failed.set(null);}});
   });
-  const cards=()=>props.entries.filter(playable);
-  const shortcuts=()=>props.entries.filter(e=>!playable(e));
+  const cards=()=>props.entries.filter(playableEntryType);
+  const shortcuts=()=>props.entries.filter(e=>!playableEntryType(e));
   async function preview(entry:HomeEntry) {
     const ref=entry.to.reference,key=JSON.stringify(ref);
     if(previews()[key]&&!previews()[key].error)return;
@@ -59,39 +58,13 @@ export function HomeEntries(props:{
   }
   async function play(entry:HomeEntry) {
     if(pending())return;
-    const version=++generation;
-    // A shelf rebuilt by a feed refresh unmounts this view; the requested playback still starts.
-    const valid=()=>version===generation;
-    const ref=entry.to.reference;
-    pending.set(JSON.stringify(ref));error.set("");failed.set(null);
+    pending.set(JSON.stringify(entry.to.reference));error.set("");failed.set(null);
     try {
-      if(ref.kind==="radio") {
-        await props.core.player.startRadio(ref.source,ref.id);
-      } else {
-        const reference=PluginService.reference(ref.source,ref.kind,ref.id);
-        const tracks:any[]=[],seen=new Set<string>();
-        let cursor:string|null=null,info:any;
-        do {
-          const page=await props.core.sources.detail(reference,cursor) as any;
-          if(!valid())return;
-          info??=page.info;tracks.push(...(page.tracks?.items??[]));
-          cursor=page.tracks?.next??null;
-          if(cursor&&seen.has(cursor))throw new Error("来源返回了重复的分页位置");
-          if(cursor)seen.add(cursor);
-        } while(cursor);
-        if(!tracks.length)throw new Error("此列表暂无可播放曲目");
-        await props.core.player.setMode("sequential");
-        if(!valid())return;
-        await props.core.player.play(tracks,0);
-        if(valid()&&ref.kind==="playlist")props.core.history.recordPlaylist({
-          kind:"remote",sourceId:ref.source,id:ref.id,title:info?.title??entry.title,
-          cover:info?.cover??entry.cover,trackCount:tracks.length,
-        });
-      }
+      await playHomeEntry(props.core, entry);
     } catch(e) {
-      if(valid()){error.set(String(e));failed.set(entry);}
+      error.set(String(e));failed.set(entry);
     } finally {
-      if(valid())pending.set("");
+      pending.set("");
     }
   }
   return <View class="gap-2 shrink-0">

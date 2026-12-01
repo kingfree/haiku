@@ -1,3 +1,4 @@
+import { lyricsSettings } from "../state/lyricsSettings";
 import { cleanup, effect, platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 import { DesktopLyricsSettings } from "./DesktopLyricsSettings";
@@ -13,12 +14,10 @@ import {
   SettingSwitchRow,
 } from "../ui/SettingsControls";
 import {
-  lyricsProviders,
   type AsrModelId,
   type AsrModelsStatus,
   type AsrModelStatus,
   type createSettings,
-  type CustomLyricsProvider,
 } from "../state/settings";
 
 const aiModels: { value: AsrModelId; title: string }[] = [
@@ -53,10 +52,7 @@ const menubarHighlights = [
 
 /** Settings are persisted by Rust; the editable custom-provider form is a local draft. */
 export function LyricsSettings(props: { settings: ReturnType<typeof createSettings> }) {
-  const settings = () => props.settings.value()!;
-  const providers = () => lyricsProviders(settings());
-  const editing = signal(false), id = signal(""), name = signal(""), url = signal("");
-  const response = signal("text"), path = signal(""), headers = signal("{}"), error = signal("");
+  const { settings, providers, editing, id, name, url, response, path, headers, error, custom, edit, move, save, remove, enable } = lyricsSettings(props);
   const asrModels = signal<AsrModelsStatus | null>(null);
   const asrBusyModel = signal<AsrModelId | null>(null);
   const asrError = signal("");
@@ -114,47 +110,6 @@ export function LyricsSettings(props: { settings: ReturnType<typeof createSettin
     }
     return `下载失败：${m.message}`;
   }
-  const custom = (key: string) => settings().lyricsCustomProviders.find(p => p.id === key);
-  function edit(provider?: CustomLyricsProvider) {
-    id.set(provider?.id ?? ""); name.set(provider?.name ?? "");
-    url.set(provider?.urlTemplate ?? ""); response.set(provider?.responseType ?? "text");
-    path.set(provider?.jsonPath ?? "");
-    headers.set(JSON.stringify(provider?.headers ?? {})); error.set(""); editing.set(true);
-  }
-  function move(key: string, offset: number) {
-    const order = providers().map(p => p.id), index = order.indexOf(key);
-    const target = index + offset;
-    if (target < 0 || target >= order.length) return;
-    [order[index], order[target]] = [order[target], order[index]];
-    void props.settings.update({ lyricsProviderOrder: order });
-  }
-  async function save() {
-    try {
-      if (!name().trim()) throw new Error("请输入来源名称");
-      const parsed = new URL(url().replace(/\{[^}]+\}/g, "value"));
-      if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("URL 必须使用 HTTP 或 HTTPS");
-      const values = JSON.parse(headers());
-      if (!values || Array.isArray(values) || typeof values !== "object"
-        || Object.values(values).some(v => typeof v !== "string")) {
-        throw new Error("Headers 必须是字符串值的 JSON 对象");
-      }
-      const provider: CustomLyricsProvider = {
-        id: id() || `custom:${Date.now()}`, name: name().trim(), urlTemplate: url().trim(),
-        responseType: response(), jsonPath: path().trim(), headers: values,
-      };
-      await props.settings.update({ lyricsCustomProviders: [
-        ...settings().lyricsCustomProviders.filter(p => p.id !== provider.id), provider,
-      ] });
-      if (!props.settings.error()) editing.set(false);
-    } catch (e) { error.set(String(e)); }
-  }
-  async function remove(key: string) {
-    await props.settings.update({
-      lyricsCustomProviders: settings().lyricsCustomProviders.filter(p => p.id !== key),
-      lyricsProviderOrder: settings().lyricsProviderOrder.filter(p => p !== key),
-      lyricsProvidersDisabled: settings().lyricsProvidersDisabled.filter(p => p !== key),
-    });
-  }
   return <View testID="lyrics-settings" class="flex-col gap-5">
     <If when={platform.os === "macos"}>
       <SettingSection title="媒体中心与菜单栏">
@@ -192,10 +147,7 @@ export function LyricsSettings(props: { settings: ReturnType<typeof createSettin
           <Button label="下移" accessibilityLabel={`下移 ${p().name}`} size="sm"
             disabled={index() === providers().length - 1} onPress={() => move(p().id, 1)} />
           <SettingSwitch label={`启用 ${p().name}`} hideLabel
-            checked={!settings().lyricsProvidersDisabled.includes(p().id)} onChange={enabled =>
-              void props.settings.update({ lyricsProvidersDisabled: enabled
-                ? settings().lyricsProvidersDisabled.filter(id => id !== p().id)
-                : [...settings().lyricsProvidersDisabled, p().id] })} />
+            checked={!settings().lyricsProvidersDisabled.includes(p().id)} onChange={enabled => void enable(p().id, enabled)} />
         </SettingRow>
       }</Each>
     </SettingSection>

@@ -1,11 +1,11 @@
 import { signal, Text, View, Scroll } from "nsh";
-import { Core } from "haiku/native";
+import { aboutInfo } from "../state/diagnostics";
 import { Button } from "../ui/Button";
 import { SettingRow, SettingSection } from "../ui/SettingsControls";
 import { Dialog } from "../ui/Surfaces";
 /** Identical software identification for Settings and the application's About command. */
 export function AboutContent(props: { grouped?: boolean }) {
-  const info = Core.aboutInfo() as { version: string; framework: string; license: string; notices: string };
+  const info = aboutInfo();
   const legal = signal<"license" | "notices" | null>(null);
   const dialog = <Dialog open={!!legal()} onOpenChange={(e) => { if (!e.open) legal.set(null); }} class="w-192 p-5 gap-4">
     <Text role="header" class="text-lg font-semibold text-foreground">{legal() === "license" ? "许可证" : "第三方声明"}</Text>

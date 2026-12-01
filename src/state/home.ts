@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, resource, signal, untracked } from "nsh";
-import type { Core } from "haiku/native";
+import { PluginService, type Core } from "haiku/native";
 import type { PluginSnapshot } from "./plugins";
 
 /** A recommendation shortcut supplied by a music source. */
@@ -7,6 +7,47 @@ export type HomeEntry = {
   title:string;cover?:string;
   to:{reference:{source:string;kind:string;id:string}};
 };
+
+const entryTypes = new Map([
+  ["playlist", "歌单"], ["radio", "电台"], ["album", "专辑"], ["toplist", "榜单"], ["program", "节目"],
+]);
+
+/** Returns the display type for entries that can start playback. */
+export function playableEntryType(entry: HomeEntry) {
+  return entryTypes.get(entry.to.reference.kind);
+}
+
+/** Starts a station or plays every page of a collection in source order. */
+export async function playHomeEntry(core: Core, entry: HomeEntry) {
+  const ref = entry.to.reference;
+  if (ref.kind === "radio") {
+    await core.player.startRadio(ref.source, ref.id);
+    return;
+  }
+
+  const reference = PluginService.reference(ref.source, ref.kind, ref.id);
+  const tracks: HomeTrack[] = [], seen = new Set<string>();
+  let cursor: string | null = null;
+  let info: { title?: string; cover?: string } | undefined;
+  do {
+    const page = await core.sources.detail(reference, cursor) as {
+      info?: typeof info; tracks?: { items?: HomeTrack[]; next?: string | null };
+    };
+    info ??= page.info;
+    tracks.push(...(page.tracks?.items ?? []));
+    cursor = page.tracks?.next ?? null;
+    if (cursor && seen.has(cursor)) throw new Error("来源返回了重复的分页位置");
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+
+  if (!tracks.length) throw new Error("此列表暂无可播放曲目");
+  await core.player.setMode("sequential");
+  await core.player.play(tracks, 0);
+  if (ref.kind === "playlist") core.history.recordPlaylist({
+    kind: "remote", sourceId: ref.source, id: ref.id, title: info?.title ?? entry.title,
+    cover: info?.cover ?? entry.cover, trackCount: tracks.length,
+  });
+}
 
 /** A playable song as projected by the native discovery service. */
 export type HomeTrack = {
@@ -43,6 +84,57 @@ export function shelfItems(shelf: HomeShelf): FeedItem[] {
   return result;
 }
 
+/** A whole horizontal shelf or one bounded row of the waterfall. */
+export type HomeSection = HomeShelf & { continued: boolean; feed?: FeedItem[] };
+
+/** Packs adjacent feed shelves across page boundaries, retaining source order. */
+export function sectionRows(shelves: HomeShelf[], columns: number): HomeSection[] {
+  const rows: HomeSection[] = [];
+  for (const shelf of shelves) {
+    if (shelf.layout === "feed") {
+      for (const item of shelfItems(shelf)) {
+        const previous = rows[rows.length - 1];
+        if (previous?.feed && previous.title === shelf.title && previous.feed.length < columns)
+          previous.feed.push(item);
+        else rows.push({ ...shelf, id: item.key, continued: previous?.title === shelf.title, feed: [item] });
+      }
+    } else {
+      const previous = rows[rows.length - 1];
+      rows.push({ ...shelf, continued: !previous?.feed && previous?.title === shelf.title });
+    }
+  }
+  return rows;
+}
+
+function sameRow(a: HomeSection, b: HomeSection) {
+  return a.title === b.title && a.continued === b.continued && a.kind === b.kind &&
+    a.items === b.items && a.entries === b.entries && a.more === b.more &&
+    (a.feed === b.feed || !!a.feed && !!b.feed && a.feed.length === b.feed.length &&
+      a.feed.every((item, i) => item === b.feed![i]));
+}
+
+/** Keeps unchanged cells across appends and puts the shelves preceding a waterfall in the header. */
+export function createHomeSections(shelves: () => HomeShelf[], columns: () => number) {
+  let previous = new Map<string, HomeSection>();
+  const rows = computed(() => {
+    const next = new Map<string, HomeSection>();
+    const result = sectionRows(shelves(), columns()).map(row => {
+      const old = previous.get(row.id);
+      const kept = old && sameRow(old, row) ? old : row;
+      next.set(row.id, kept);
+      return kept;
+    });
+    previous = next;
+    return result;
+  });
+  const lead = computed(() => {
+    const all = rows(), firstFeed = all.findIndex(row => !!row.feed);
+    return firstFeed > 0 ? all.slice(0, firstFeed) : [];
+  });
+  const rest = computed(() => lead().length ? rows().slice(lead().length) : rows());
+  return { rows, lead, rest };
+}
+
 /** Starts at the tapped song with the source's entire shelf as its queue. */
 export function playFeedTrack(core: Core, entry: FeedItem) {
   return core.player.play(entry.shelf.items, entry.index);
@@ -69,7 +161,7 @@ export function useSource(props: SourceProps, capability: string, key: string) {
 
 /** Owns first-page refresh and cursor requests. Each layout counts its own virtual rows. */
 export function createHome(props: SourceProps & { active: boolean }, rowCount: (shelves: HomeShelf[]) => number,
-  resetScroll: () => void) {
+  resetScroll: () => void, options?: { retainOnRefresh: boolean }) {
   const source = useSource(props, "home", "homeSourceId");
   const feeds = signal<Record<string, HomeFeed>>({});
   const errors = signal<Record<string, string>>({});
@@ -96,7 +188,7 @@ export function createHome(props: SourceProps & { active: boolean }, rowCount: (
     const previous = feeds()[id];
     if (!force && previous && !previous.cached) return;
     errors.set({ ...errors(), [id]: "" });
-    if (force) {
+    if (force && !options?.retainOnRefresh) {
       const { [id]: removed, ...rest } = feeds();
       feeds.set(rest);
       resetScroll();

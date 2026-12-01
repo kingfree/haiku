@@ -53,6 +53,15 @@ function luminance(hex: string): number {
   return r * 0.2126 + g * 0.7152 + b * 0.0722;
 }
 
+function opaqueTint(background: string, tint: string, amount: number): string {
+  const channels = [1, 3, 5].map(i => {
+    const base = parseInt(background.slice(i, i + 2), 16);
+    const ink = parseInt(tint.slice(i, i + 2), 16);
+    return Math.round(base + (ink - base) * amount).toString(16).padStart(2, "0");
+  });
+  return "#" + channels.join("");
+}
+
 /** White on saturated mid-tones (the perceptual pick, not the strict WCAG crossover); black only on light fills. */
 export function onColor(color: string): string {
   return luminance(color) > 0.36 ? "#000000" : "#ffffff";
@@ -62,7 +71,7 @@ export function onColor(color: string): string {
  * Semantic roles for one appearance. `seed` is the brand swatch; only its hue and chroma are used, so every
  * brand gets the same lightness structure and contrast.
  */
-export function brandPalette(seed: string, dark: boolean): Record<string, string> {
+export function brandPalette(seed: string, dark: boolean, mobile = false): Record<string, string> {
   const [, seedC, seedH] = hexToOklch(seed);
   // An achromatic seed selects the plain theme: pure grays, white canvas. Only accents (primary and tonal
   // actions, keywords) use the macOS system blue; sidebar selection and the source chip stay ink-on-gray, so emphasis reads apart from text.
@@ -97,7 +106,7 @@ export function brandPalette(seed: string, dark: boolean): Record<string, string
     selection: plain ? g(0.32) : tint(0.33, 0.32), selectionForeground: plain ? g(0.96) : tint(0.9, 0.4),
     overlay: oklch(0.1, 0.01 * k, h, 0.55), navAlpha: 0.66, chipAlpha: 0.65,
   } : {
-    background: plain ? "#ffffff" : g(0.988, 0.4), foreground: g(0.22, 1.6), card: oklch(1, 0, h), popover: plain ? "#ffffff" : tint(0.982, 0.06),
+    background: plain ? "#ffffff" : g(mobile ? 0.965 : 0.988, 0.4), foreground: g(0.22, 1.6), card: oklch(1, 0, h), popover: plain ? "#ffffff" : tint(0.982, 0.06),
     sidebar: g(plain ? 0.97 : 0.963), sidebarForeground: g(0.38, 1.6), muted: g(0.957), mutedForeground: g(0.53, 2),
     secondary: g(0.948), secondaryForeground: g(0.3, 1.6), accent: g(0.935, 1.4),
     chip: g(0.96), chipActive: g(0.925, 1.6), chipForeground: g(0.47, 1.8),
@@ -106,6 +115,14 @@ export function brandPalette(seed: string, dark: boolean): Record<string, string
     selection: plain ? g(0.93) : tint(0.93, 0.22), selectionForeground: plain ? g(0.22) : tint(0.4, 0.75),
     overlay: oklch(0.2, 0.02 * k, h, 0.35), navAlpha: 0.62, chipAlpha: 0.72,
   };
+
+  const [backgroundL] = hexToOklch(s.background);
+  const groupSurface = dark ? g(backgroundL + 0.045) : plain ? g(backgroundL - 0.035) : s.card;
+  const chipSurface = dark || plain ? s.background : s.muted;
+  // Composite the primary wash over translucent white so the glass beneath still shows through.
+  const washAlpha = dark ? 0.24 : 0.14;
+  const pillAlpha = washAlpha + (1 - washAlpha) * (dark ? 0.10 : 0.85);
+  const tabPill = opaqueTint("#ffffff", primary, washAlpha / pillAlpha) + Math.round(255 * pillAlpha).toString(16);
 
   return {
     background: s.background, foreground: s.foreground,
@@ -120,6 +137,11 @@ export function brandPalette(seed: string, dark: boolean): Record<string, string
     "settings-card": s.settingsCard, "settings-divider": s.divider, "settings-switch-track": s.switchTrack,
     "settings-switch-thumb": dark ? s.foreground : "#ffffff", "settings-sidebar-selected": s.settingsSelected,
     "progress-buffered": s.buffered, "progress-played": s.foreground,
+    "mobile-group-surface": groupSurface, "mobile-search-surface": groupSurface, "mobile-chip-surface": chipSurface,
+    "mobile-tabbar-pill": tabPill,
+    "mobile-switch-off": dark ? "#ffffff2e" : s.foreground + "1f",
+    "mobile-detail-bar-surface": s.background + (dark ? "e6" : "eb"),
+    "mobile-detail-back-surface": opaqueTint(s.background, dark ? "#ffffff" : s.foreground, dark ? 0.14 : 0.08),
     "navigation-backdrop-tint": s.background + Math.round(s.navAlpha * 255).toString(16),
     "dock-surface": s.background + Math.round(s.navAlpha * 255).toString(16),
     // Toolbar glass (back, refresh, search): a faint brand-tinted wash and hairline, quieter than the source chip.

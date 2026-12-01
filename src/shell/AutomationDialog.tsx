@@ -1,10 +1,10 @@
-import { cleanup, effect, signal, Text, token, View } from "nsh";
+import { sourceTasks } from "../state/pluginSettings";
+import { Text, token, View } from "nsh";
 import { Button } from "../ui/Button";
 import { DialogHeader } from "../ui/DialogHeader";
 import { SettingDivider, SettingSwitch } from "../ui/SettingsControls";
 import { Dialog } from "../ui/Surfaces";
-import type { AutomationEvent, PluginDescriptor, PluginsState, SourceRecord, SourceTask } from "../state/plugins";
-import { errorMessage, toast } from "../state/toasts";
+import type { PluginDescriptor, PluginsState, SourceRecord, SourceTask } from "../state/plugins";
 
 const statusLabel: Record<string, string> = {
   succeeded: "成功", failed: "失败", skipped: "已跳过", cancelled: "已取消",
@@ -66,50 +66,7 @@ function TaskRow(props: {
 export function AutomationDialog(props: {
   state: PluginsState; source: SourceRecord | null; pkg?: PluginDescriptor; onClose: () => void;
 }) {
-  const tasks = signal<SourceTask[]>([]);
-  const error = signal(""), toggling = signal(false);
-  const sourceId = () => props.source?.sourceId ?? "";
-  async function load() {
-    const id = sourceId(), core = props.state.core();
-    if (!id || !core) return;
-    try {
-      const next = await core.sources.tasks(id) as SourceTask[];
-      if (id === sourceId()) { tasks.set(next); error.set(""); }
-    } catch (e) { error.set(errorMessage(e)); }
-  }
-  effect(() => {
-    const core = props.state.core();
-    if (!sourceId() || !core) return;
-    void load();
-    return core.plugins.onAutomation((event: unknown) => {
-      if ((event as AutomationEvent).sourceId === sourceId()) void load();
-    });
-  });
-  cleanup(() => tasks.set([]));
-  async function toggle(task: SourceTask, enabled: boolean) {
-    const core = props.state.core();
-    if (!core) return;
-    toggling.set(true);
-    try { tasks.set(await core.sources.setTaskEnabled(sourceId(), task.id, enabled) as SourceTask[]); error.set(""); }
-    catch (e) { error.set(errorMessage(e)); }
-    finally { toggling.set(false); }
-  }
-  function run(task: SourceTask) {
-    const core = props.state.core();
-    if (!core) return;
-    const name = props.pkg?.name ?? "插件";
-    const work = core.sources.runTask(sourceId(), task.id) as Promise<{ status: string; message?: string | null }>;
-    void load();
-    void toast.promise(work, {
-      loading: `正在运行「${task.title}」…`,
-      success: (r) => r.status === "skipped"
-        ? { tone: "warning", title: `「${task.title}」已跳过`, description: r.message ?? undefined }
-        : r.message
-          ? { title: r.message, description: `${name} · ${task.title}` }
-          : { title: `「${task.title}」已完成`, description: "没有需要处理的内容" },
-      error: (e) => ({ title: `「${task.title}」运行失败`, description: errorMessage(e) }),
-    }, `task:${sourceId()}:${task.id}`).catch(() => {}).finally(() => void load());
-  }
+  const { tasks, error, toggling, toggle, run } = sourceTasks(props);
   const account = () => props.source?.user?.name || props.source?.displayName;
   return <Dialog open={!!props.source} onOpenChange={(e) => { if (!e.open) props.onClose(); }} class="w-104 gap-2 p-5">
     <If when={!!props.source}>

@@ -22,6 +22,9 @@ pub struct SeekBarProps {
     /// Place elapsed and duration labels beside the track instead of below it.
     #[prop(default)]
     pub inline_times: Prop<bool>,
+    /// Use the mobile time labels and touch target.
+    #[prop(default)]
+    pub mobile: Prop<bool>,
     /// Reference immersive progress geometry.
     #[prop(default)]
     pub immersive: Prop<bool>,
@@ -58,7 +61,9 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
     let focused = signal(false);
     let valid = move || props.duration.get().is_finite() && props.duration.get() > 0.;
     let muted = move || {
-        if props.now_playing.get() {
+        if props.mobile.get() {
+            theme().color("mobile-player-secondary").unwrap()
+        } else if props.now_playing.get() {
             theme().color("now-playing-muted").unwrap()
         } else {
             theme().muted_foreground
@@ -100,7 +105,7 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                         .test_id("seek-track")
                         .flex_1()
                         .min_w_0()
-                        .h(move || px(if props.immersive.get() { 20. } else { 24. }))
+                        .h(move || px(if props.mobile.get() { theme().tokens().number("mobile-player-header").unwrap() } else if props.immersive.get() { 20. } else { 24. }))
                         .justify_center()
                         .focusable(true)
                         .role(AccessibilityRole::Adjustable)
@@ -177,7 +182,9 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                                 .rounded_full()
                                 .overflow_hidden()
                                 .bg(move || {
-                                    if props.immersive.get() {
+                                    if props.mobile.get() {
+                                        theme().color("mobile-player-weak").unwrap()
+                                    } else if props.immersive.get() {
                                         theme().color("now-playing-progress-track").unwrap()
                                     } else if props.now_playing.get() {
                                         theme().color("now-playing-surface").unwrap()
@@ -197,7 +204,9 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                                         })
                                         .bg(move || {
                                             theme()
-                                                .color(if props.immersive.get() {
+                                                .color(if props.mobile.get() {
+                                                    "mobile-player-secondary"
+                                                } else if props.immersive.get() {
                                                     "now-playing-progress-buffered"
                                                 } else if props.now_playing.get() {
                                                     "progress-now-playing-buffered"
@@ -225,7 +234,9 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                                         })
                                         .bg(move || {
                                             theme()
-                                                .color(if props.immersive.get() {
+                                                .color(if props.mobile.get() {
+                                                    "mobile-player-ink"
+                                                } else if props.immersive.get() {
                                                     "now-playing-foreground"
                                                 } else if props.now_playing.get() {
                                                     "progress-now-playing-played"
@@ -259,15 +270,25 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                     .child(
                         text(move || time(preview.get().unwrap_or(props.position.get())))
                             .test_id("seek-time")
-                            .text_xs()
+                            .style_with(move |s| if props.mobile.get() { s.text_size(px(theme().tokens().number("mobile-player-time-size").unwrap())) } else { s.text_xs() })
                             .text_color(muted),
                     )
                     .child(
                         text(move || time(props.duration.get()))
                             .test_id("seek-duration")
-                            .text_xs()
+                            .style_with(move |s| if props.mobile.get() { s.text_size(px(theme().tokens().number("mobile-player-time-size").unwrap())) } else { s.text_xs() })
                             .text_color(muted),
                     )
             },
         ))
+}
+
+/// Binds the mobile seek control directly to the playback clock and buffered range.
+#[component]
+pub fn NowPlayingSeekBar() -> impl IntoElement {
+    let p = crate::presentation::get().expect("Core.open before NowPlayingSeekBar");
+    let controller = p.bridge.controller.clone();
+    seek_bar().now_playing(true).immersive(true).mobile(true)
+        .position(p.bridge.position).buffered(p.bridge.buffered).duration(move || p.duration())
+        .on_seek(move |seconds: &f64| crate::player_dock::send(&controller, haiku_playback::Command::Seek(*seconds)))
 }

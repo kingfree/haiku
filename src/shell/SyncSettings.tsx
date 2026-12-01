@@ -1,22 +1,11 @@
-import { cleanup, effect, signal, Text, token as themeToken, View } from "nsh";
+import { syncSettings } from "../state/syncSettings";
+import { Text, token as themeToken, View } from "nsh";
 import type { createSettings } from "../state/settings";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Field } from "../ui/LibraryControls";
 import { SettingCardBlock, SettingRow, SettingSection } from "../ui/SettingsControls";
 import { Dialog } from "../ui/Surfaces";
-
-interface SyncSnapshot {
-  connected: boolean;
-  username: string;
-  busy: boolean;
-  gistId: string;
-  revision: string | number;
-  lastSynced: number;
-  error: string;
-  paused: boolean;
-  retryAt: number | null;
-}
 
 type Tone = "success" | "warning" | "destructive" | "muted";
 const dot: Record<Tone, string> = {
@@ -28,42 +17,7 @@ const dot: Record<Tone, string> = {
  * The page follows the setup order: connect GitHub, choose a Gist, then sync. Later steps appear once reachable.
  */
 export function SyncSettings(props: { settings: ReturnType<typeof createSettings> }) {
-  const value = signal<SyncSnapshot | null>(null);
-  const token = signal(""), gist = signal("");
-  const pending = signal(false), error = signal(""), notice = signal("");
-  const confirming = signal(false), rebinding = signal(false);
-  const sync = () => props.settings.core()!.sync;
-  effect(() => {
-    const core = props.settings.core();
-    if (!core) return;
-    value.set(core.sync.snapshot() as SyncSnapshot);
-    cleanup(core.sync.onChange(next => value.set(next as SyncSnapshot)));
-  });
-  const busy = () => pending() || !!value()?.busy;
-  const connected = () => !!value()?.connected;
-  const gistId = () => value()?.gistId ?? "";
-  async function run(action: () => Promise<unknown>, message: string) {
-    pending.set(true); error.set(""); notice.set("");
-    try {
-      await action();
-      value.set(sync().snapshot() as SyncSnapshot);
-      notice.set(message);
-    } catch (e) {
-      error.set(String(e));
-    } finally {
-      pending.set(false);
-    }
-  }
-
-  const status = (): { tone: Tone; title: string } => {
-    const v = value();
-    if (!v?.connected) return { tone: "muted", title: "未连接 GitHub" };
-    if (!v.gistId) return { tone: "warning", title: "尚未选择同步位置" };
-    if (busy()) return { tone: "success", title: "正在同步…" };
-    if (v.error) return { tone: "destructive", title: "同步失败" };
-    if (v.paused) return { tone: "warning", title: "自动同步已暂停" };
-    return { tone: "success", title: "同步已开启" };
-  };
+  const { value, token, gist, busy, connected, gistId, error, notice, confirming, rebinding, status, syncNow, saveToken, clearToken, createGist, bindGist, disconnect } = syncSettings(props);
   const hint = { fontSize: themeToken("setting-value-size") };
   const body = { fontSize: themeToken("control-text-size") };
 
@@ -113,7 +67,7 @@ export function SyncSettings(props: { settings: ReturnType<typeof createSettings
         </View>
         <If when={connected() && !!gistId()}>
           <Button label="立即同步" disabled={busy()} loading={busy()}
-            onPress={() => void run(() => sync().syncNow(), "同步完成。")} />
+            onPress={syncNow} />
         </If>
       </View>
     </SettingSection>
@@ -129,9 +83,7 @@ export function SyncSettings(props: { settings: ReturnType<typeof createSettings
                 onChange={next => token.set(next)} />
             </View>
             <Button label="保存 PAT" variant="primary" disabled={busy() || !token().trim()}
-              onPress={() => void run(async () => {
-                try { await sync().setToken(token()); } finally { token.set(""); }
-              }, "PAT 已保存。")} />
+              onPress={saveToken} />
           </View>
         </SettingCardBlock>
       </If>
@@ -139,9 +91,7 @@ export function SyncSettings(props: { settings: ReturnType<typeof createSettings
         <SettingRow title="GitHub"
           description={`已保存 PAT${value()?.username ? ` · ${value()!.username}` : ""}`}>
           <Button label="清除 PAT" size="sm" variant="destructive" disabled={busy()}
-            onPress={() => void run(async () => {
-              await sync().clearToken(); token.set("");
-            }, "PAT 已清除，Gist 绑定保留。")} />
+            onPress={clearToken} />
         </SettingRow>
       </If>
     </SettingSection>
@@ -161,7 +111,7 @@ export function SyncSettings(props: { settings: ReturnType<typeof createSettings
           <If when={!gistId()}>
             <SettingRow title="新建私密 Gist" description="仅你自己可见，专用于保存同步数据">
               <Button label="创建私密 Gist" size="sm" disabled={busy()}
-                onPress={() => void run(() => sync().createGist(), "私密 Gist 已创建。")} />
+                onPress={createGist} />
             </SettingRow>
           </If>
           <SettingCardBlock divider>
@@ -171,9 +121,7 @@ export function SyncSettings(props: { settings: ReturnType<typeof createSettings
                   placeholder="Gist ID 或 https://gist.github.com/…" onChange={next => gist.set(next)} />
               </View>
               <Button label="绑定 Gist" disabled={busy() || !gist().trim()}
-                onPress={() => void run(async () => {
-                  await sync().bindGist(gist()); gist.set(""); rebinding.set(false);
-                }, "Gist 已绑定并同步。")} />
+                onPress={bindGist} />
             </View>
           </SettingCardBlock>
         </If>
@@ -204,9 +152,7 @@ export function SyncSettings(props: { settings: ReturnType<typeof createSettings
       <View class="flex-row justify-end gap-2">
         <Button label="取消断开" disabled={busy()} onPress={() => confirming.set(false)} />
         <Button label="确认断开" variant="destructive" disabled={busy()}
-          onPress={() => void run(async () => {
-            await sync().disconnect(); token.set(""); gist.set(""); rebinding.set(false); confirming.set(false);
-          }, "已断开同步。")} />
+          onPress={disconnect} />
       </View>
     </Dialog>
   </View>;

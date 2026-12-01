@@ -1,4 +1,4 @@
-import { platform, token, type ViewStyle } from "nsh";
+import { pixelRatio, platform, token, type ViewStyle } from "nsh";
 
 function supportsBackdropBlur() {
   if (platform.os === "android") return Number(platform.version) >= 31;
@@ -8,13 +8,22 @@ function supportsBackdropBlur() {
 }
 
 const blur = supportsBackdropBlur();
+const backdropFilter = "blur(24px)";
 
 /** The system glass material shared by sticky headers and floating controls. */
 export function glassMaterial(): ViewStyle {
   return {
-    glassEffect: "regular", backdropFilter: "blur(24px)",
-    backgroundColor: token(blur ? "mobile-tabbar-surface" : "card"),
+    glassEffect: "regular", backdropFilter,
+    backgroundColor: token(blur ? "mobile-tabbar-surface" : "mobile-group-surface"),
   };
+}
+
+/** A flat bar uses a single physical pixel to separate scrolling content from its controls. */
+export function topBarMaterial(page: "discover" | "detail"): ViewStyle {
+  const material = page === "discover" ? glassMaterial() : {
+    backdropFilter, backgroundColor: token(blur ? "mobile-detail-bar-surface" : "background"),
+  };
+  return { ...material, borderBottomWidth: 1 / pixelRatio(), borderColor: token("border") };
 }
 
 /** Adds the edge highlight and shadow of a floating surface. */

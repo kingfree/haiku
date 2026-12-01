@@ -3728,6 +3728,8 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
+ "block2",
+ "dispatch2",
  "futures",
  "haiku-asr",
  "haiku-audio",
@@ -3744,12 +3746,20 @@ dependencies = [
  "image",
  "lofty",
  "log",
+ "ndk-context",
  "notify",
  "nsh-base",
  "nsh-core",
  "nsh-engine",
+ "nsh-platform-android",
  "nsh-platform-macos",
  "nsh-testing",
+ "objc2",
+ "objc2-avf-audio",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "objc2-media-player",
+ "objc2-ui-kit",
  "qrcode",
  "reqwest",
  "serde",
@@ -3920,6 +3930,27 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "nsh-platform-android"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63bc073f6a67e28a3c22f030ce83001dfea3e331d99cc3a0239d606a211ee7e0"
+dependencies = [
+ "jni 0.21.1",
+ "jni 0.22.4",
+ "libc",
+ "log",
+ "ndk-context",
+ "nsh-base",
+ "nsh-core",
+ "nsh-engine",
+ "rustc-hash 2.1.1",
+ "rustls-platform-verifier",
+ "serde_json",
+ "tokio",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -4175,13 +4206,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-avf-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-core-foundation"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
  "bitflags 2.13.2",
+ "block2",
  "dispatch2",
+ "libc",
  "objc2",
 ]
 
@@ -4268,6 +4312,18 @@ dependencies = [
  "libc",
  "objc2",
  "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-media-player"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85f2a98483f6e76313cb85a5a185eaa3cda86a177b13a8852d56cbd0085bf635"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2",
+ "objc2",
+ "objc2-foundation",
 ]
 
 [[package]]

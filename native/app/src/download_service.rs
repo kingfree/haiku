@@ -327,6 +327,13 @@ impl Service {
         change(Self::current(&mut state, key, id)?);
         self.save(&state)
     }
+    fn default_directory(&self) -> Result<PathBuf> {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        { Ok(self.root.join("Downloads")) }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        { Ok(PathBuf::from(std::env::var_os("HOME").ok_or("未找到用户目录")?).join("Music/Haiku")) }
+    }
+
     async fn execute(&self, key: &str, id: &str) -> Result<()> {
         let settings = self.settings.get();
         let (item, cancel) = {
@@ -335,7 +342,7 @@ impl Service {
             (item, state.active[key].cancel.clone())
         };
         let directory = if settings.download_dir.is_empty() {
-            PathBuf::from(std::env::var_os("HOME").ok_or("未找到用户目录")?).join("Music/Haiku")
+            self.default_directory()?
         } else {
             PathBuf::from(&settings.download_dir)
         };

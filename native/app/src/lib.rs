@@ -13,7 +13,6 @@ mod downloads;
 mod scrape;
 mod activity;
 mod library;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod lyrics_view;
 mod lyrics;
 mod now_playing;
@@ -30,6 +29,7 @@ mod plugin_tools;
 mod plugin_workspace;
 mod presentation;
 mod seek_bar;
+mod progress_ring;
 mod settings;
 mod shortcuts;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -42,7 +42,10 @@ pub use core::{Core, CoreBridge};
 pub use command_keyboard::CommandKeyboard;
 pub use now_playing::NowPlaying;
 pub use player_dock::PlayerDock;
-pub use seek_bar::SeekBar;
+pub use lyrics_view::NowPlayingLyrics;
+pub use seek_bar::{NowPlayingSeekBar, SeekBar};
+pub use presentation::NowPlayingArtwork;
+pub use progress_ring::ProgressRing;
 pub use track_list::TrackList;
 
 /// Platform leaves are registered before the NSH surface is loaded.
@@ -51,6 +54,15 @@ fn native_views(components: &nsh_platform_macos::Components) {
     haiku_macos::glass::register(components);
     haiku_macos::karaoke::register(components);
     haiku_macos::player_popover::register(components);
+}
+
+#[cfg(target_os = "android")]
+mod android_awake;
+
+/// A visible Android playback surface can request that its window stay awake.
+#[native_components(android)]
+fn android_views(components: &nsh::Components) {
+    android_awake::register(components);
 }
 
 /// The native API imported by the TSX entry.
@@ -129,6 +141,10 @@ fn native(registry: &mut Registry) {
     registry.register::<CommandKeyboard>();
     registry.register::<TrackList>();
     registry.register::<SeekBar>();
+    registry.register::<ProgressRing>();
+    registry.register::<NowPlayingLyrics>();
+    registry.register::<NowPlayingSeekBar>();
+    registry.register::<NowPlayingArtwork>();
     registry.register::<PlayerDock>();
     registry.register::<NowPlaying>();
 }

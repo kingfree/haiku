@@ -240,6 +240,15 @@ impl ActivityService {
             .await
             .map_err(|e| JsError::Error(e.to_string()))
     }
+    /// Write the redacted, filtered diagnostics to the share sheet's outgoing file.
+    pub async fn share_logs(this: Instance<Self>, filter: JsonValue) -> Result<String, JsError> {
+        let path = crate::Core::share_path("logs".into()).await.map_err(JsError::Error)?;
+        let text = Self::copy_text(this, filter).await?;
+        let destination = path.clone();
+        blocking(move || std::fs::write(destination, text)).await
+            .map_err(|e| JsError::Error(e.to_string()))??;
+        Ok(path)
+    }
     /// Export both complete channels with the native save picker.
     pub async fn export_logs(this: Instance<Self>) -> Result<(), String> {
         let path =

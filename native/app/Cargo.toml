@@ -39,9 +39,27 @@ arboard = { version = "3.7.0", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = "=0.7.2"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder", "UIImage", "objc2-core-foundation"] }
+dispatch2 = "0.3"
+block2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSNotification", "NSOperation", "NSValue", "block2"] }
+objc2-media-player = { version = "0.3", default-features = false, features = ["std", "MPRemoteCommand", "MPRemoteCommandEvent", "MPRemoteCommandCenter", "MPMediaItem", "MPNowPlayingInfoCenter", "block2"] }
+objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
+nsh = { package = "nsh-platform-android", version = "=0.7.2" }
+
 [dev-dependencies]
 lofty.workspace = true
 haiku-library = { workspace = true, features = ["test-support"] }
 nsh-engine = { version = "0.7.2", default-features = false, features = ["js"] }
 nsh-testing = { version = "0.7.2", default-features = false }
 haiku-jsrt = { path = "../crates/haiku-jsrt" }
+
+
+[package.metadata.nsh.android]
+application = ['<service android:name="cc.zsakvo.haiku.HaikuPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />']

@@ -271,7 +271,7 @@ impl Core {
             .get()
             .unwrap_or_else(|| DataRoot {
                 path: app_data_root(nsh_core::element::data_dir()),
-                sync_secrets: if cfg!(test) || std::env::var("HAIKU_NO_KEYCHAIN").as_deref() == Ok("1") {
+                sync_secrets: if cfg!(any(test, target_os = "android")) || std::env::var("HAIKU_NO_KEYCHAIN").as_deref() == Ok("1") {
                     Arc::new(haiku_services::sync::MemorySecrets::default())
                 } else {
                     Arc::new(haiku_services::sync::SystemSecrets)
@@ -638,6 +638,40 @@ impl Core {
         crate::platform::initialize();
     }
 
+    /// Allocate a unique file for the system share sheet so old grants never expose later exports.
+    pub async fn share_path(kind: String) -> Result<String, String> {
+        let extension = match kind.as_str() {
+            "backup" => "haikubak",
+            "plugin" => "zip",
+            "logs" => "txt",
+            _ => return Err("未知导出类型".into()),
+        };
+        let dir = nsh_core::element::data_dir().ok_or("未找到应用目录")?.join("outgoing");
+        let path = blocking(move || -> std::io::Result<std::path::PathBuf> {
+            std::fs::create_dir_all(&dir)?;
+            // Android resolves the share when a target is chosen, before it finishes reading.
+            // Sweep archives left behind if the process ended before their expiry.
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file()
+                    && entry.metadata()?.modified()?.elapsed().is_ok_and(|age| age.as_secs() > 86400)
+                {
+                    std::fs::remove_file(entry.path())?;
+                }
+            }
+            Ok(dir.join(format!("Haiku-{kind}-{}.{extension}", uuid::Uuid::new_v4())))
+        }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        let expired = path.clone();
+        background(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            let _ = blocking(move || std::fs::remove_file(expired)).await;
+        });
+        Ok(path.to_string_lossy().into_owned())
+    }
+    /// Full application license bundled for offline reading.
+    pub fn license_text() -> String {
+        include_str!("../../../LICENSE").into()
+    }
     /// Software identity shared by Settings and the application About menu.
     pub fn about_info() -> JsonValue {
         let manifest: JsonValue=serde_json::from_str(include_str!("../../../nsh.json")).unwrap();

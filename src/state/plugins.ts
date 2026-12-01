@@ -2,7 +2,7 @@ import { cleanup, resource, signal } from "nsh";
 import { Core } from "haiku/native";
 
 export interface PluginField {
-  label: string; type: string; required?: boolean; placeholder?: string;
+  label: string; type: string; required?: boolean; placeholder?: string; options?: string[]; value?: string | number | boolean;
 }
 export interface PluginParameter {
   key: string; label: string; target: "arg" | "object" | "context" | "args";
@@ -28,11 +28,11 @@ export interface AutomationEvent {
   message?: string | null; detail?: string | null; paused?: boolean;
 }
 export interface PluginDescriptor {
-  id: string; name: string; version: string; author?: string; logo?: string;
+  id: string; name: string; version: string; author?: string; description?: string; logo?: string;
   builtin: boolean; enabled: boolean; kind: string; capabilities: string[]; authMethods: string[];
   tasks?: PluginTaskInfo[];
   parameters?: Record<string, PluginParameter[]>;
-  connection?: { fields: Record<string, PluginField> };
+  connection?: { identity?: string[]; fields: Record<string, PluginField> };
   auth?: {
     password?: { fields?: Record<string, PluginField> };
     qrcode?: { variants?: Record<string, string> };
@@ -42,6 +42,10 @@ export interface PluginDescriptor {
 export interface SourceRecord {
   sourceId: string; pluginId: string; displayName?: string; enabled: boolean;
   needsLogin?: boolean; user?: { id?: string; name: string; avatar?: string }; connection?: Record<string, string>;
+}
+/** A source may have valid credentials even when its plugin supplies no user profile. */
+export function isSignedInSource(source: SourceRecord, supportsLogin: boolean) {
+  return !source.needsLogin && (!!source.user || !!source.connection || (supportsLogin && source.needsLogin === false));
 }
 export interface PluginSnapshot {
   packages: PluginDescriptor[]; sources: SourceRecord[]; errors: Record<string, unknown>;

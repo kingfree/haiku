@@ -10,8 +10,9 @@ const spring = { stiffness: 620, damping: 44 };
 const androidApi = platform.os === "android" ? Number(platform.version) : undefined;
 
 /** Space inside scroll content for the floating bar and the system gesture area. */
-export function tabBarClearance() {
-  return token("mobile-tabbar-clearance") + safeArea().bottom;
+export function tabBarClearance(miniVisible: boolean) {
+  const mini = miniVisible ? token("mobile-mini-height") + token("mobile-mini-gap") : 0;
+  return token("mobile-tabbar-clearance") + mini + safeArea().bottom;
 }
 
 /** A controlled mobile tab bar whose lens follows the tap or drag destination. */
@@ -86,11 +87,11 @@ export function GlassTabBar(props: {
         source={optics() ? liquidGlass : undefined} paused={true}
         maxSampleOffset={Math.ceil(Math.max(slot(), lensHeight()) * 0.2)}
         uniforms={{ centerX: center(), width: slot() - 2 * inset(), height: lensHeight(), radius: lensHeight() / 2,
-          press, stretch: stretch(), tint: token("primary"), pill: token("mobile-glass-pill"), highlight: token("mobile-tabbar-highlight") }}
+          press, stretch: stretch(), tint: token("primary"), pill: token("mobile-tabbar-pill"), highlight: token("mobile-tabbar-highlight") }}
         pan={{ x: drag }} panActivation={{ activeOffsetX: 6, failOffsetY: 10 }}
         onPanStart={panStart} onPanEnd={panEnd}>
         <If when={!optics()}>
-          <View class="absolute rounded-full bg-mobile-glass-pill pointer-events-none"
+          <View class="absolute rounded-full bg-mobile-tabbar-pill pointer-events-none"
             style={{ left: inset(), top: inset(), height: lensHeight(), width: slot() - 2 * inset(),
               transform: [{ translateX: position().mul(slot()) }] }} />
         </If>

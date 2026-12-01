@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, effect, resource, setColorScheme, signal } from "nsh";
+import { cleanup, colorScheme, effect, platform, resource, setColorScheme, signal } from "nsh";
 import { Core } from "haiku/native";
 // Allo (SIL OFL) ships a separate face for each weight used by the theme.
 import "../../../assets/fonts/allo/Allo-Regular.otf";
@@ -26,7 +26,7 @@ export const modes = [
 export function brandTheme(brand: Brand | string) {
   const lightVars = base.cssVars.light as Record<string, string>;
   const seed = lightVars[`brand-${brand}`] ?? lightVars["brand-orange"];
-  const palette = (dark: boolean) => ({ ...(dark ? base.cssVars.dark : base.cssVars.light), ...brandPalette(seed, dark) });
+  const palette = (dark: boolean) => ({ ...(dark ? base.cssVars.dark : base.cssVars.light), ...brandPalette(seed, dark, !platform.desktop) });
   return { cssVars: { theme: base.cssVars.theme, light: palette(false), dark: palette(true) } };
 }
 export function createAppearance(initialMode?: AppearanceMode) {
@@ -68,17 +68,16 @@ export function createAppearance(initialMode?: AppearanceMode) {
     setDetailSky: (detailSky: boolean) => update({ detailSky }) };
 }
 
-/**
- * The playlist detail page's accent under the plain (素) theme: `primary` follows the cover there,
- * and only there. `null` under any other brand, without a cover, or for a near-gray cover.
- */
-export function playlistAccent(core: Core, cover: () => string | undefined, source: () => string | undefined) {
-  const plain = signal((core.settings.get() as { brandColor?: string }).brandColor === "neutral");
-  cleanup(core.settings.onChange((next) => plain.set((next as { brandColor?: string }).brandColor === "neutral")));
-  const sky = resource(() => plain() && cover() ? [source() ?? "", cover()!] as const : undefined,
+/** Extracts a cover accent. Desktop uses it under the neutral brand, mobile headers under every brand. */
+export function playlistAccent(core: Core, cover: () => string | undefined, source: () => string | undefined,
+  scope: "neutral" | "all" = "neutral") {
+  const enabled = signal(scope === "all" || (core.settings.get() as { brandColor?: string }).brandColor === "neutral");
+  if (scope === "neutral") cleanup(core.settings.onChange(next =>
+    enabled.set((next as { brandColor?: string }).brandColor === "neutral")));
+  const sky = resource(() => enabled() && cover() ? [source() ?? "", cover()!] as const : undefined,
     async ([source, cover]) => await core.coverSky(source, cover) as { light: { ink: string }; dark: { ink: string } } | null);
   return (): Accent | null => {
-    const s = plain() && cover() ? sky() : null;
+    const s = enabled() && cover() ? sky() : null;
     if (!s) return null;
     const dark = colorScheme() === "dark";
     return coverAccent(dark ? s.dark.ink : s.light.ink, dark);

@@ -1,47 +1,17 @@
-import { cleanup, effect, Image, List, resource, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { Image, List, Scroll, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../state/plugins";
-import { highlightRuns, searchableSources, stripHighlight, type SearchKind, type SearchPageResult, type SearchRequest } from "../state/search";
+import { createSearch, entityFallbackIcon, entityMetadata, entitySubtitle, highlightRuns, stripHighlight, type SearchKind, type SearchRequest } from "../state/search";
 import type { Route } from "../shell/navigation";
 import { Button, focus } from "../ui/Button";
 import { Spinner } from "../ui/Discovery";
 import { EmptyState } from "../ui/EmptyState";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { Dialog } from "../ui/Surfaces";
 import { entityRoute, SourceTracks } from "./SourceContent";
 import { usePageRefresh } from "../shell/pageRefresh";
 import { usePageSource } from "../shell/pageSource";
-
-function entityArtists(entity: any): string {
-  return (entity.artists ?? [])
-    .map((a: string | { name: string }) => (typeof a === "string" ? a : a.name))
-    .filter(Boolean)
-    .join(" / ");
-}
-
-function entitySubtitle(entity: any, kind: SearchKind): string {
-  const artists = entityArtists(entity);
-  if (kind === "album") return artists || entity.subtitle || entity.description || "";
-  if (kind === "playlist") return entity.creator || entity.subtitle || entity.description || "";
-  if (kind === "program") return entity.host || entity.creator || entity.subtitle || entity.description || "";
-  return entity.subtitle || entity.description || artists || "";
-}
-
-function entityMetadata(entity: any): string {
-  return [
-    entity.track_count != null ? `${entity.track_count} 首` : null,
-    entity.episode_count != null ? `${entity.episode_count} 期` : null,
-    entity.year != null ? String(entity.year) : null,
-  ].filter(Boolean).join(" · ");
-}
-
-function entityFallbackIcon(kind: SearchKind): IconName {
-  if (kind === "artist") return "user";
-  if (kind === "playlist") return "playlist";
-  if (kind === "program") return "radio";
-  return "music";
-}
 
 function entityColumnHeading(kind: SearchKind): string {
   if (kind === "album") return "专辑";
@@ -60,168 +30,15 @@ export function SearchPage(props: {
   navigate: (route: Route) => void;
   settings: () => void;
 }) {
-  const query = signal(props.request?.query ?? "");
-  const kind = signal<SearchKind>(props.request?.kind ?? "track");
-  const source = signal(props.request?.source ?? (props.core.settings.get() as any).searchSourceId ?? "");
-  const note = signal("");
-  const results = signal<any[]>([]);
-  const next = signal<string | null>(null);
-  const error = signal("");
-  const moreBusy = signal(false);
-  const wantMore = signal(false);
-  const cancelled = signal(false);
+  const { query, kind, source, available, types, sourceOptions, identity, results, next, error: searchError, sourceError, note, moreBusy, cancelled,
+    first, histories, submit, retry: retrySearch, retrySource, cancelSearch, switchKind, selectSource, more, requestMore, removeHistory, clearHistory } = createSearch(props);
+  const error = () => searchError() || sourceError();
   const confirm = signal(false);
-  const histories = signal<string[]>((props.core.history.list() as any).searches ?? []);
-  const stopHistory = props.core.history.onChange(() => {
-    histories.set((props.core.history.list() as any).searches ?? []);
-  });
-
-  const available = () => searchableSources(props.snapshot);
-  const types = () => available().find((s) => s.sourceId === source())?.kinds ?? [];
-  let epoch = 0;
-  let closed = false;
-  cleanup(() => {
-    closed = true;
-    epoch++;
-    stopHistory();
-  });
-
-  effect(() => {
-    const sources = available();
-    if (!sources.some((s) => s.sourceId === source())) source.set(sources[0]?.sourceId ?? "");
-    const supported = types();
-    if (supported.length && !supported.some((t) => t.id === kind())) kind.set(supported[0].id);
-  });
-
-  effect(() => {
-    const request = props.request;
-    if (request) {
-      cancelled.set(false);
-      query.set(request.query);
-      if (request.source) source.set(request.source);
-      if (request.kind) kind.set(request.kind);
-    }
-  });
-
-  const identity = () =>
-    props.active && source() && query().trim() && !cancelled()
-      ? JSON.stringify([source(), kind(), query().trim()])
-      : undefined;
-
-  const first = resource(identity, async (key) => {
-    const version = ++epoch;
-    results.set([]);
-    next.set(null);
-    error.set("");
-    moreBusy.set(false);
-    wantMore.set(false);
-    const [s, k, q] = JSON.parse(key);
-    const page = (await props.core.sources.search(s, k, q, null)) as SearchPageResult;
-    if (closed || version !== epoch || identity() !== key) return;
-    results.set(page.items);
-    next.set(page.next ?? null);
-  });
-
-  function changeQuery(value: string) {
-    epoch++;
-    cancelled.set(false);
-    query.set(value);
-    results.set([]);
-    next.set(null);
-    error.set("");
-    note.set("");
-    moreBusy.set(false);
-    wantMore.set(false);
-  }
-
-  function submit(value = query()) {
-    const q = value.trim();
-    changeQuery(q);
-    if (q) props.core.history.search(q);
-    first.refetch();
-  }
-
-  function cancelSearch() {
-    epoch++;
-    cancelled.set(true);
-    moreBusy.set(false);
-    wantMore.set(false);
-  }
-
-  function switchKind(nextKind: SearchKind) {
-    if (kind() === nextKind) return;
-    epoch++;
-    cancelled.set(false);
-    note.set("");
-    error.set("");
-    results.set([]);
-    next.set(null);
-    moreBusy.set(false);
-    wantMore.set(false);
-    kind.set(nextKind);
-  }
-
+  const retry = () => sourceError() ? void retrySource() : retrySearch();
   usePageRefresh(() => props.active, {
-    run: () => {
-      cancelled.set(false);
-      error.set("");
-      first.refetch();
-    },
-    disabled: () => !identity() || first.loading() || moreBusy() || confirm(),
+    run: retry, disabled: () => !identity() || first.loading() || moreBusy() || confirm(),
   });
-
-  async function selectSource(value: string) {
-    epoch++;
-    cancelled.set(false);
-    wantMore.set(false);
-    source.set(value);
-    error.set("");
-    note.set("");
-    try {
-      await props.core.settings.update({ searchSourceId: value });
-    } catch (e) {
-      error.set(String(e));
-    }
-  }
-
-  usePageSource({
-    active: () => props.active,
-    value: source,
-    items: () =>
-      available().map((s) => ({
-        id: s.sourceId,
-        title: s.title,
-        logo: props.snapshot.packages.find((p) => p.id === s.pluginId)?.logo,
-      })),
-    select: (value) => void selectSource(value),
-  });
-
-  async function more() {
-    const key = identity();
-    const version = epoch;
-    const cursor = next();
-    if (!key || !cursor || moreBusy()) return;
-    moreBusy.set(true);
-    error.set("");
-    try {
-      const [s, k, q] = JSON.parse(key);
-      const page = (await props.core.sources.search(s, k, q, cursor)) as SearchPageResult;
-      if (closed || version !== epoch || identity() !== key) return;
-      results.set([...results(), ...page.items]);
-      next.set(page.next ?? null);
-    } catch (e) {
-      if (!closed && version === epoch && identity() === key) error.set(String(e));
-    } finally {
-      if (!closed && version === epoch && identity() === key) moreBusy.set(false);
-    }
-  }
-
-  effect(() => {
-    if (wantMore() && props.active && !!next() && !first.loading() && !moreBusy() && !error() && !cancelled()) {
-      wantMore.set(false);
-      untracked(() => void more());
-    }
-  });
+  usePageSource({ active: () => props.active, value: source, items: sourceOptions, select: selectSource });
 
   function openEntity(route: Route) {
     if (
@@ -349,7 +166,7 @@ export function SearchPage(props: {
                     </BaseButton>
                     <BaseButton
                       accessibilityLabel={`删除搜索 ${q()}`}
-                      onPress={() => props.core.history.remove("searches", q())}
+                      onPress={() => removeHistory(q())}
                       class={`items-center justify-center pl-1 pr-2.5 py-1.5 active:bg-muted ${focus}`}
                     >
                       <Icon name="close" class="size-3" color="muted-foreground" />
@@ -390,11 +207,7 @@ export function SearchPage(props: {
                 <Button
                   label="重试搜索"
                   size="sm"
-                  onPress={() => {
-                    cancelled.set(false);
-                    error.set("");
-                    first.refetch();
-                  }}
+                  onPress={retry}
                 />
                 <Button label="去设置…" size="sm" variant="ghost" onPress={props.settings} />
               </View>
@@ -426,7 +239,7 @@ export function SearchPage(props: {
             fixedHeading
             insertOnPlay
             footer={paginationFooter()}
-            onLoadMore={() => wantMore.set(true)}
+            onLoadMore={requestMore}
           />
         </If>
 
@@ -451,7 +264,7 @@ export function SearchPage(props: {
               }
               estimatedItemSize={token("detail-row-height")}
               loadMoreThreshold={1}
-              onLoadMore={() => wantMore.set(true)}
+              onLoadMore={requestMore}
               contentStyle={{ paddingTop: 10, paddingBottom: token("dock-scroll-clearance") }}
               footer={
                 <View class="pl-(--content-inset-left) pr-(--content-inset-right)">
@@ -542,7 +355,7 @@ export function SearchPage(props: {
             label="清空"
             variant="destructive"
             onPress={() => {
-              props.core.history.clear("searches");
+              clearHistory();
               confirm.set(false);
             }}
           />

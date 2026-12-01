@@ -1,5 +1,5 @@
-import { createHome, useSource, shelfItems, type FeedItem, type HomeShelf } from "../state/home";
-import { cleanup, computed, effect, List, resource, Scroll, signal, Text, token, View, type ListRef, type ScrollRef } from "nsh";
+import { createHome, createHomeSections, sectionRows, useSource, type FeedItem, type HomeSection } from "../state/home";
+import { cleanup, effect, List, resource, Scroll, signal, Text, token, View, type ListRef, type ScrollRef } from "nsh";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../state/plugins";
 import type { Route } from "../shell/navigation";
@@ -30,48 +30,14 @@ export function HomePage(props:Props) {
     list?.scrollToOffset({ offset: 0, animated: false });
     scrolled(false);
   };
-  const feed = createHome(props, shelves => sectionRows(shelves).length, resetScroll);
-  const { state, current, refresh, refreshing, more, moreError, loadingMore } = feed;
-  useToolbarSource(() => props.active, state);
   const feedWidth=signal(0);
   const columns=()=>Math.max(1,Math.floor((feedWidth()+feedGap)/(token("listening-cover-size")+feedGap)));
+  const feed = createHome(props, shelves => sectionRows(shelves, columns()).length, resetScroll);
+  const { state, current, refresh, refreshing, more, moreError, loadingMore } = feed;
+  useToolbarSource(() => props.active, state);
   // Most rows are feed rows: a square cover as wide as its column, a title line and the row's bottom padding.
   const rowEstimate=()=>feedWidth()>0?Math.round((feedWidth()-feedGap*(columns()-1))/columns())+42:200;
-  // Keep each virtual row bounded. A single unbounded waterfall would defeat recycling.
-  type Section=HomeShelf&{continued?:boolean;feed?:FeedItem[]};
-  // List matches rows by identity: feed items and unchanged rows stay the same objects
-  // across appends, so a new page binds only its own rows instead of every mounted cell.
-  function sectionRows(shelves:HomeShelf[]){
-    const out:Section[]=[],perRow=columns();
-    for(const s of shelves){
-      const last=out[out.length-1];
-      if(s.layout==="feed"){
-        for (const item of shelfItems(s)) {
-          const previous=out[out.length-1];
-          if(previous?.feed&&previous.title===s.title&&previous.feed.length<perRow)previous.feed.push(item);
-          else out.push({...s,id:item.key,continued:previous?.title===s.title,feed:[item]});
-        }
-      } else out.push({...s,continued:!last?.feed&&last?.title===s.title});
-    }
-    return out;
-  }
-  const sameRow=(a:Section,b:Section)=>a.title===b.title&&a.continued===b.continued&&a.kind===b.kind
-    &&a.items===b.items&&a.entries===b.entries&&a.more===b.more
-    &&(a.feed===b.feed||!!a.feed&&!!b.feed&&a.feed.length===b.feed.length&&a.feed.every((f,i)=>f===b.feed![i]));
-  let rows=new Map<string,Section>();
-  const merged=computed(()=>{
-    const next=new Map<string,Section>();
-    const out=sectionRows(current()?.shelves??[]).map(row=>{
-      const old=rows.get(row.id),kept=old&&sameRow(old,row)?old:row;
-      next.set(row.id,kept);return kept;
-    });
-    rows=next;return out;
-  });
-  // The shelves above the first feed row (song pages, recommendation covers, card rows) are
-  // heavy, and a recycled cell rebuilds them whole when a fast scroll returns to the top, drawing
-  // blank rows meanwhile. They live in the list's header, built once; feed rows stay recycled.
-  const lead=computed(()=>{const all=merged(),first=all.findIndex(row=>!!row.feed);return first>0?all.slice(0,first):[];});
-  const rest=computed(()=>{const skip=lead().length;return skip?merged().slice(skip):merged();});
+  const { lead, rest } = createHomeSections(() => current()?.shelves ?? [], columns);
   const openFeed=(e:FeedItem)=>e.kind==="entries"?link(e.item.to):props.navigate(entityRoute(e.item));
   usePageRefresh(() => props.active, { run: refresh, disabled: () => !state.selected() || feed.loading() });
   function link(link:any) {
@@ -80,7 +46,7 @@ export function HomePage(props:Props) {
     if(ref.kind==="radio") {void props.core.player.startRadio(ref.source,ref.id??null).catch(console.error);return;}
     props.navigate(entityRoute(link));
   }
-  function section(s:()=>Section){
+  function section(s:()=>HomeSection){
     return <View class="pb-6"><Shelf id={`shelf-${s().id}`} title={s().continued?"":s().title} tight={s().continued} more={s().more?()=>link(s().more):undefined}>
       <If when={!!s().feed}><FeedRow core={props.core} items={s().feed!} columns={columns()} open={openFeed} /></If>
       <If when={!s().feed&&s().kind==="tracks"}><HomeTracks core={props.core} tracks={s().items} active={props.active} width={feedWidth()} /></If>
