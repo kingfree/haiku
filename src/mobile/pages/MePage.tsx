@@ -39,10 +39,11 @@ export function MePage(p: SettingsContext) {
   const compactOpacity = scroll.interpolate({ inputRange: [40, 80], outputRange: [0, 1], extrapolate: "clamp" });
   const compactOffset = compactOpacity.interpolate({ inputRange: [0, 1], outputRange: [8, 0] });
   const sync = syncSettings(p), version = aboutInfo().version;
-  const signedIn = computed(() => {
+  const visiblePlugins = computed(() => {
     const { packages, sources } = p.plugins.value();
     const loginProviders = new Set(packages.filter(pkg => pkg.authMethods.length).map(pkg => pkg.id));
-    return new Set(sources.filter(s => isSignedInSource(s, loginProviders.has(s.pluginId))).map(s => s.pluginId));
+    const signedIn = new Set(sources.filter(s => isSignedInSource(s, loginProviders.has(s.pluginId))).map(s => s.pluginId));
+    return packages.filter(pkg => pkg.kind !== "scraper" && signedIn.has(pkg.id));
   });
   const snapshot = () => p.settings.value()!;
   const username = () => sync.value()?.username;
@@ -79,19 +80,19 @@ export function MePage(p: SettingsContext) {
     <Group title="插件" action={<Button class="min-w-11 items-end active:opacity-60" hitSlop={{ top: 15, bottom: 15 }}
       onPress={() => p.open("plugins", "来源与插件")}><Text class="text-xs text-primary">管理</Text></Button>}>
       <View class="p-3 flex-row flex-wrap items-center gap-2">
-        <Each of={p.plugins.value().packages} key={pkg => pkg.id}>{pkg =>
-          <Button class={`h-8 pl-1 pr-3 rounded-full flex-row items-center gap-1.5 bg-mobile-chip-surface active:opacity-60 ${pkg().enabled ? "" : "opacity-40"}`}
-            accessibilityLabel={pkg().name} onPress={() => p.open("plugin", pkg().name, pkg().id)}>
+        <Each of={visiblePlugins()} key={pkg => pkg.id}>{pkg =>
+          <Button class={`size-8 rounded-full items-center justify-center bg-mobile-chip-surface active:opacity-60 ${pkg().enabled ? "" : "opacity-40"}`}
+            hitSlop={6} accessibilityLabel={pkg().name} onPress={() => p.open("plugin", pkg().name, pkg().id)}>
             <View class="size-6 items-center justify-center">
               <If when={!!pkg().logo} else={<Icon name="plug" small />}><Image src={pkg().logo!} class="size-full rounded-full" style={{ objectFit: "cover" }} /></If>
-              <If when={signedIn().has(pkg().id)}><View class="absolute bottom-0 right-0 size-2 rounded-full bg-primary border-mobile-chip-surface"
-                style={{ borderWidth: 1.5 }} /></If>
             </View>
-            <Text class="max-w-[120px] text-foreground" style={{ ...singleLine, fontSize: 13 }}>{pkg().name}</Text>
           </Button>}</Each>
         <If when={!p.plugins.value().packages.length}><Text class="flex-1 text-muted-foreground" style={{ fontSize: 13 }}>还没有插件</Text>
           <Button class="min-w-11 h-11 justify-center items-end active:opacity-60" onPress={() => importing.set(true)}>
             <Text class="text-sm text-primary">导入</Text></Button></If>
+        <If when={!!p.plugins.value().packages.length && !visiblePlugins().length}>
+          <Text class="flex-1 text-muted-foreground" style={{ fontSize: 13 }}>暂无已登录插件</Text>
+        </If>
       </View>
     </Group>
     <Group title="设置">

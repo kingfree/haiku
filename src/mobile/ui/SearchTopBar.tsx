@@ -1,6 +1,7 @@
 import { safeArea, Text, token, View, type AnimatedValue, type InputRef, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { ScrollBackplate, TextField } from "./kit";
+import { BackButton } from "./kit/NavBar";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 
@@ -10,10 +11,11 @@ export function searchBarHeight(extraHeight = 0) {
 }
 
 /** Pins the controls above a native scroll-linked glass backplate. */
-export function SearchTopBar(props: { scroll: AnimatedValue; children: JSX.Element; tabs?: JSX.Element; extraHeight?: number }) {
+export function SearchTopBar(props: { scroll: AnimatedValue; children: JSX.Element; tabs?: JSX.Element; extraHeight?: number; back?: () => void }) {
   return <View class="absolute inset-x-0 top-0 justify-end" style={{ height: searchBarHeight(props.extraHeight), pointerEvents: "box-none" }}>
     <ScrollBackplate scroll={props.scroll} height={searchBarHeight(props.extraHeight)} />
     <View style={{ pointerEvents: "box-none" }} class="flex-row items-center h-(--mobile-search-height) mb-(--mobile-discover-bar-bottom) gap-(--mobile-discover-bar-gap) px-(--mobile-page-inset)">
+      <If when={!!props.back}><BackButton onPress={props.back!} /></If>
       {props.children}
     </View>
     {props.tabs}
@@ -24,7 +26,7 @@ const shape = "flex-1 min-w-0 h-(--mobile-search-height) flex-row items-center p
 const label = "搜索歌曲、歌手、歌单";
 
 type SearchFieldProps = { onOpen: () => void } | {
-  value: string; onChange: (value: string) => void; onSubmit: (value: string) => void; inputRef: (node: InputRef) => void;
+  value: string; placeholder?: string; onChange: (value: string) => void; onSubmit: (value: string) => void; inputRef: (node: InputRef) => void;
 };
 
 /** The discovery shortcut and editable search field share geometry, icon and material. */
@@ -37,9 +39,9 @@ export function SearchField(props: SearchFieldProps) {
   let input: InputRef;
   return <View class={shape}>
     {icon}
-    <TextField search title={label} value={props.value} placeholder={label} change={props.onChange} submit={props.onSubmit}
+    <TextField search title={props.placeholder ?? label} value={props.value} placeholder={props.placeholder ?? label} change={props.onChange} submit={props.onSubmit}
       inputRef={node => { input = node; props.inputRef(node); }} />
-    <If when={!!props.value}><Button accessibilityLabel="清除搜索词" class={`size-(--mobile-search-icon-size) rounded-full bg-muted-foreground items-center justify-center active:opacity-60 ${focus}`}
+    <If when={!!props.value}><Button accessibilityLabel={props.placeholder ? "清除筛选" : "清除搜索词"} class={`size-(--mobile-search-icon-size) rounded-full bg-muted-foreground items-center justify-center active:opacity-60 ${focus}`}
       hitSlop={(token("mobile-touch-target") - token("mobile-search-icon-size")) / 2} onPress={() => { props.onChange(""); input.focus(); }}>
       <Icon name="close" class="size-(--mobile-shelf-caption-size)" tint={token("mobile-search-surface")} />
     </Button></If>

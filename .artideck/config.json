@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "artifacts": {
+    "artboard/settings-layouts": {
+      "visibility": "private",
+      "cloud": {
+        "identitySynced": true,
+        "id": "PTEysZ9z9ZaeKL4Mt2TMt",
+        "url": "https://artideck.dev/a/PTEysZ9z9ZaeKL4Mt2TMt",
+        "publishedAt": "2026-12-02T07:46:53.690Z",
+        "visibility": "private",
+        "fingerprint": "0c59fc52574c85bce19b47ce5e7e4e5a7efd8982d87c594abb144545b2bf7404",
+        "sourceHash": "8a76ba88bc6408ed68c6dbcaeb069abcf6018d6f22156a4b3a8e0dc9afb60b90",
+        "onProfile": false
+      }
+    },
+    "artboard/mobile-discovery": {
+      "visibility": "private",
+      "cloud": {
+        "identitySynced": true,
+        "id": "ygJ99rX1q3b9zTGOemPrQ",
+        "url": "https://artideck.dev/a/ygJ99rX1q3b9zTGOemPrQ",
+        "publishedAt": "2026-12-02T08:44:49.188Z",
+        "visibility": "private",
+        "fingerprint": "c7cb103b565a5eea7d9cf61f4514d9c16fe0d657bde1edadf163a9fa16241a78",
+        "sourceHash": "c853f371170a5554e9966c3b645c73e169e875c1dc10cd002c09b17c606ea5ce",
+        "onProfile": false
+      }
+    }
+  },
+  "space": "personal",
+  "autoPublish": true
+}

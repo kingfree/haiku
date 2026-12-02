@@ -1,0 +1,527 @@
+{
+  "version": 1,
+  "title": "Haiku 手机设置",
+  "activePage": "about",
+  "pages": [
+    {
+      "id": "mobile",
+      "name": "手机设置"
+    },
+    {
+      "id": "playback",
+      "name": "播放设置"
+    },
+    {
+      "id": "lyrics",
+      "name": "歌词设置"
+    },
+    {
+      "id": "download",
+      "name": "下载设置"
+    },
+    {
+      "id": "storage",
+      "name": "存储设置"
+    },
+    {
+      "id": "sync",
+      "name": "同步与备份"
+    },
+    {
+      "id": "plugins",
+      "name": "来源与插件"
+    },
+    {
+      "id": "diagnostics",
+      "name": "诊断"
+    },
+    {
+      "id": "about",
+      "name": "关于"
+    }
+  ],
+  "boards": {
+    "list": {
+      "page": "mobile",
+      "file": "pages/mobile-list.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 按用途分组",
+      "x": 0,
+      "y": 416
+    },
+    "grid": {
+      "page": "mobile",
+      "file": "pages/mobile-grid.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 双列入口",
+      "x": 482,
+      "y": 416
+    },
+    "quick": {
+      "page": "mobile",
+      "file": "pages/mobile-quick.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 首页直接调",
+      "x": 964,
+      "y": 416
+    },
+    "list-detail": {
+      "page": "mobile",
+      "file": "pages/mobile-list-detail.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 外观详情",
+      "x": 0,
+      "y": 1722
+    },
+    "grid-detail": {
+      "page": "mobile",
+      "file": "pages/mobile-grid-detail.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 外观详情",
+      "x": 482,
+      "y": 1722
+    },
+    "quick-detail": {
+      "page": "mobile",
+      "file": "pages/mobile-quick-detail.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 外观详情",
+      "x": 964,
+      "y": 1722
+    },
+    "play-long": {
+      "page": "playback",
+      "file": "pages/play-long.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 单页分组",
+      "interactive": true,
+      "x": 0,
+      "y": 416
+    },
+    "play-sub": {
+      "page": "playback",
+      "file": "pages/play-sub.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 独立均衡器",
+      "interactive": true,
+      "x": 482,
+      "y": 416
+    },
+    "play-preset": {
+      "page": "playback",
+      "file": "pages/play-preset.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 预设优先",
+      "interactive": true,
+      "x": 964,
+      "y": 416
+    },
+    "lyrics-list": {
+      "page": "lyrics",
+      "file": "pages/lyrics-list.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 一页排序",
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "lyrics-path": {
+      "page": "lyrics",
+      "file": "pages/lyrics-path.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 查找顺序",
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "lyrics-active": {
+      "page": "lyrics",
+      "file": "pages/lyrics-active.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 按启用状态分组",
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "download-list": {
+      "page": "download",
+      "file": "pages/download-list.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 分组清单",
+      "interactive": true,
+      "x": 0,
+      "y": 416
+    },
+    "download-quality": {
+      "page": "download",
+      "file": "pages/download-quality.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 音质优先",
+      "interactive": true,
+      "x": 482,
+      "y": 416
+    },
+    "download-files": {
+      "page": "download",
+      "file": "pages/download-files.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 文件预览",
+      "interactive": true,
+      "x": 964,
+      "y": 416
+    },
+    "storage-list": {
+      "page": "storage",
+      "file": "pages/storage-list.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 单页分组",
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "storage-split": {
+      "page": "storage",
+      "file": "pages/storage-split.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 缓存与刮削分开",
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "storage-inline": {
+      "page": "storage",
+      "file": "pages/storage-inline.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 就地展开",
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "sync-list": {
+      "page": "sync",
+      "file": "pages/sync-list.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 单页分组",
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "sync-tasks": {
+      "page": "sync",
+      "file": "pages/sync-tasks.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 按任务进入",
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "sync-tabs": {
+      "page": "sync",
+      "file": "pages/sync-tabs.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 同步 / 备份双页签",
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "plugins-list": {
+      "page": "plugins",
+      "file": "pages/plugins-list.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 插件清单",
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "plugins-state": {
+      "page": "plugins",
+      "file": "pages/plugins-state.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 按连接状态分组",
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "plugins-tabs": {
+      "page": "plugins",
+      "file": "pages/plugins-tabs.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 音乐来源 / 插件双页签",
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "diag-viewer": {
+      "page": "diagnostics",
+      "file": "pages/diag-viewer.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 独立查看器",
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "diag-feed": {
+      "page": "diagnostics",
+      "file": "pages/diag-feed.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 日志直接展示",
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "diag-shortcuts": {
+      "page": "diagnostics",
+      "file": "pages/diag-shortcuts.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 按问题进入",
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "about-center": {
+      "page": "about",
+      "file": "pages/about-center.html",
+      "w": 402,
+      "h": 874,
+      "title": "A · 居中图标",
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "about-compact": {
+      "page": "about",
+      "file": "pages/about-compact.html",
+      "w": 402,
+      "h": 874,
+      "title": "B · 紧凑信息行",
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "about-index": {
+      "page": "about",
+      "file": "pages/about-index.html",
+      "w": 402,
+      "h": 874,
+      "title": "C · 声明索引",
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    }
+  },
+  "groups": {
+    "mobile-layout": {
+      "title": "手机上，你喜欢哪种找设置的方式？",
+      "boards": [
+        "list",
+        "grid",
+        "quick"
+      ],
+      "choose": true,
+      "recommend": "list"
+    },
+    "details": {
+      "title": "进入「外观」之后",
+      "boards": [
+        "list-detail",
+        "grid-detail",
+        "quick-detail"
+      ],
+      "round": "mobile-round",
+      "choose": true,
+      "recommend": "grid-detail"
+    },
+    "play-choice": {
+      "title": "你希望怎么调音？",
+      "boards": [
+        "play-long",
+        "play-sub",
+        "play-preset"
+      ],
+      "choose": true,
+      "recommend": "play-sub",
+      "round": "play-round"
+    },
+    "lyrics-choice": {
+      "title": "歌词来源怎么排更顺手？",
+      "boards": [
+        "lyrics-list",
+        "lyrics-path",
+        "lyrics-active"
+      ],
+      "choose": true,
+      "recommend": "lyrics-list",
+      "round": "lyrics-round"
+    },
+    "download-choice": {
+      "title": "你想怎么设置下载？",
+      "boards": [
+        "download-list",
+        "download-quality",
+        "download-files"
+      ],
+      "choose": true,
+      "recommend": "download-files",
+      "round": "download-round"
+    },
+    "storage-choice": {
+      "title": "缓存和元数据刮削怎么放？",
+      "boards": [
+        "storage-list",
+        "storage-split",
+        "storage-inline"
+      ],
+      "choose": true,
+      "recommend": "storage-split",
+      "round": "storage-round"
+    },
+    "sync-choice": {
+      "title": "跨设备同步和本机备份怎样摆放？",
+      "boards": [
+        "sync-list",
+        "sync-tasks",
+        "sync-tabs"
+      ],
+      "choose": true,
+      "recommend": "sync-tasks",
+      "round": "sync-round"
+    },
+    "plugins-choice": {
+      "title": "从哪里开始管理音乐来源？",
+      "boards": [
+        "plugins-list",
+        "plugins-state",
+        "plugins-tabs"
+      ],
+      "choose": true,
+      "recommend": "plugins-state",
+      "round": "plugins-round"
+    },
+    "diag-choice": {
+      "title": "打开诊断，先看到什么？",
+      "boards": [
+        "diag-viewer",
+        "diag-feed",
+        "diag-shortcuts"
+      ],
+      "choose": true,
+      "recommend": "diag-feed",
+      "round": "diag-round"
+    },
+    "about-choice": {
+      "title": "「关于」页想突出什么？",
+      "boards": [
+        "about-center",
+        "about-compact",
+        "about-index"
+      ],
+      "choose": true,
+      "recommend": "about-compact",
+      "round": "about-round"
+    }
+  },
+  "notes": {
+    "mobile-round": {
+      "kind": "title",
+      "page": "mobile",
+      "text": "Haiku 手机设置",
+      "description": "从「我的」进入。A 按用途找，B 看图标找，C 在首页直接调常用项。",
+      "x": 0,
+      "y": 0
+    },
+    "play-round": {
+      "kind": "title",
+      "page": "playback",
+      "text": "播放与均衡器",
+      "description": "三版均以「流行」为例。打开预览，试试换一个预设，再调低 250 Hz。",
+      "x": 0,
+      "y": 0
+    },
+    "lyrics-round": {
+      "kind": "title",
+      "page": "lyrics",
+      "text": "歌词与来源",
+      "description": "试试把 LRCLIB 移到首位，再启用 LyricsPlus。三版都支持添加和编辑自定义 HTTP 来源。",
+      "x": 0,
+      "y": 0
+    },
+    "download-round": {
+      "kind": "title",
+      "page": "download",
+      "text": "下载设置",
+      "description": "三版使用相同的下载默认值。试试把歌词改为独立文件，再把目录按艺术家与专辑整理。",
+      "x": 0,
+      "y": 0
+    },
+    "storage-round": {
+      "kind": "title",
+      "page": "storage",
+      "text": "存储设置",
+      "description": "三版使用相同的示例缓存与来源。试试把容量上限改成 1 GiB，再把刮削模式改为只填补缺失字段。清理仅影响当前预览。",
+      "x": 0,
+      "y": 0
+    },
+    "sync-round": {
+      "kind": "title",
+      "page": "sync",
+      "text": "同步与备份",
+      "description": "三版均使用已连接的示例账户。试试立即同步，再查看导入备份会替换哪些数据。所有操作只作用于预览。",
+      "x": 0,
+      "y": 0
+    },
+    "plugins-round": {
+      "kind": "title",
+      "page": "plugins",
+      "text": "来源与插件",
+      "description": "同一组示例：飞牛音乐已连接一个音乐库，Subsonic 已启用、待连接。试试接上 Subsonic，再停用插件观察列表。导入入口仅演示方式。",
+      "x": 0,
+      "y": 0
+    },
+    "diag-round": {
+      "kind": "title",
+      "page": "diagnostics",
+      "text": "诊断与日志",
+      "description": "三版使用同一组示例日志。试试看：找出 Subsonic 的错误，点开详情，再预览要分享的记录。",
+      "x": 0,
+      "y": 0
+    },
+    "about-round": {
+      "kind": "title",
+      "page": "about",
+      "text": "关于 Haiku",
+      "description": "三版都能看版本和阅读随包文档。对比一下：查看版本后，要找到 Iconoir 的许可说明，需要几步？",
+      "x": 0,
+      "y": 0
+    }
+  },
+  "focus": {
+    "target": "about-choice"
+  }
+}

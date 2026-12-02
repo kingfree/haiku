@@ -8,6 +8,7 @@ import { createAnimatedValue, effect, Image, nativeComponent, platform, Scroll, 
 import { NavPage, NavStack, type StatusBar } from "nsh/base";
 import { createPlugins } from "../state/plugins";
 import { createAppearance } from "../ui/theme";
+import { PlaylistsPage } from "./pages/PlaylistsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { DiscoverPage } from "./pages/DiscoverPage";
 import { MiniPlayer, PlaybackQueue } from "./ui/MiniPlayer";
@@ -53,12 +54,6 @@ export function MobileShell() {
   const webUrl = signal("");
   const backup = backupSettings({ get core() { return plugins.core()!; } });
   const selected = signal(0);
-  const focusSearch = signal(false);
-  function openSearch() {
-    tabs[1].stack.popToRoot();
-    focusSearch.set(true);
-    selected.set(1);
-  }
   const miniVisible = signal(false);
   const expanded = signal(false);
   const statusBar = (): StatusBar => ({ foreground: expanded() ? "light" : "auto" });
@@ -76,6 +71,11 @@ export function MobileShell() {
             back: () => tab().stack.pop(), open: (page, title, id, source, method) => tab().stack.push({ kind: "setting", page, title, id, source, method }),
           };
           if (route.kind === "setting") return <SettingsScreen {...context} route={route} statusBar={statusBar()} />;
+          if (route.kind === "search") return <NavPage statusBar={statusBar()} title="搜索" headerVisible={false}>
+            <If when={!!plugins.core()}><SearchPage core={plugins.core()!} snapshot={plugins.value()} bottomInset={bottomInset()}
+              active={selected() === index() && pageIndex() === tab().stack.routes().length - 1}
+              back={context.back} open={item => tab().stack.push(detailRoute(item))} /></If>
+          </NavPage>;
           if (index() === 3) return <NavPage statusBar={statusBar()} title="我的" headerVisible={false}>
             <If when={!!plugins.core() && !!settings.value()}><MePage {...context} /></If>
             <If when={!!plugins.core.error() || !!settings.core.error()}><Text class="p-4 text-destructive">{String(plugins.core.error() || settings.core.error())}</Text></If>
@@ -90,22 +90,23 @@ export function MobileShell() {
             statusBar={statusBar()} bottom={bottomInset()} back={context.back} />;
           if (index() === 0) return <NavPage statusBar={statusBar()} title="发现" headerVisible={false}>
             <If when={!!plugins.core()}><DiscoverPage core={plugins.core()!} snapshot={plugins.value()}
-              onSearch={openSearch} bottomInset={bottomInset()}
+              onSearch={() => tab().stack.push({ kind: "search" })} bottomInset={bottomInset()}
               active={selected() === index() && tab().stack.routes().length === 1}
               open={item => tab().stack.push(detailRoute(item))} /></If>
             <If when={plugins.core.loading()}><Text class="mt-[env(safe-area-inset-top)] p-(--mobile-page-inset) text-muted-foreground">正在打开音乐库…</Text></If>
             <If when={!!plugins.core.error()}><Text class="mt-[env(safe-area-inset-top)] p-(--mobile-page-inset) text-destructive">{String(plugins.core.error())}</Text></If>
           </NavPage>;
-          if (index() === 1) return <NavPage statusBar={statusBar()} title="搜索" headerVisible={false}>
-            <If when={!!plugins.core()}><SearchPage core={plugins.core()!} snapshot={plugins.value()} bottomInset={bottomInset()}
-              active={selected() === 1 && tab().stack.routes().length === 1} focusRequested={focusSearch()}
-              onFocused={() => focusSearch.set(false)} open={item => tab().stack.push(detailRoute(item))} /></If>
+          if (index() === 1) return <NavPage statusBar={statusBar()} title="歌单" headerVisible={false}>
+            <If when={!!plugins.core()}><PlaylistsPage core={plugins.core()!} snapshot={plugins.value()} bottomInset={bottomInset()}
+              active={selected() === index() && tab().stack.routes().length === 1}
+              open={route => tab().stack.push(route)} /></If>
+            <If when={!!plugins.core.error()}><Text class="mt-[env(safe-area-inset-top)] p-(--mobile-page-inset) text-destructive">{String(plugins.core.error())}</Text></If>
           </NavPage>;
           return <PlaceholderPage title={tab().item.title} message={tab().item.title + "功能即将推出"} statusBar={statusBar()} bottom={bottomInset()} />;
         }}</NavStack>
       </View>
     }</Each>
-    <If when={!fullPage()}><GlassTabBar items={items} selectedIndex={selected()} onChange={({ index }) => { focusSearch.set(false); selected.set(index); }} /></If>
+    <If when={!fullPage()}><GlassTabBar items={items} selectedIndex={selected()} onChange={({ index }) => selected.set(index)} /></If>
     <If when={!!plugins.core()}><MobileTransport core={plugins.core()!} hideBar={fullPage()} keepAwake={!!settings.value()?.preventScreenSleepOnPlayer} expanded={expanded()} setExpanded={expanded.set} setVisible={miniVisible.set} /></If>
     <ToastOutlet root />
   </View>;

@@ -8,7 +8,7 @@ import type { IconName } from "../ui/Icon";
 export type MobileCard = { title: string; cover?: string; reference?: HomeEntry["to"]["reference"] };
 
 /** The source reference is encoded by the host and stays intact on the navigation stack. */
-export type MobileRoute = SettingsDestination | { kind: "root" } | { kind: "detail"; title: string; cover?: string }
+export type MobileRoute = SettingsDestination | { kind: "root" } | { kind: "search" } | { kind: "detail"; title: string; cover?: string }
   | { kind: "source"; reference: string; title: string; cover?: string };
 
 /** Maps supported music entities to their paginated detail page. */
@@ -30,7 +30,7 @@ function tab(title: string, icon: IconName) {
 /** Each destination owns its stack across tab switches. */
 export const tabs = [
   tab("发现", "home"),
-  tab("搜索", "search"),
+  tab("歌单", "playlist"),
   tab("音乐库", "music"),
   tab("我的", "user"),
 ];

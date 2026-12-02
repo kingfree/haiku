@@ -25,8 +25,8 @@ function SearchError(props: { message: string; retry: () => void }) {
 
 /** Typing edits a draft. Only submitted text participates in the retained search identity. */
 export function SearchPage(props: {
-  core: Core; snapshot: PluginSnapshot; active: boolean; focusRequested: boolean; bottomInset: number;
-  onFocused: () => void; open: (item: MobileCard) => void;
+  core: Core; snapshot: PluginSnapshot; active: boolean; back?: () => void; bottomInset: number;
+  open: (item: MobileCard) => void;
 }) {
   const search = createSearch({ core: props.core, get snapshot() { return props.snapshot; }, active: true, retainOnRefresh: true });
   const draft = signal(""), input = signal<InputRef>(), scroll = createAnimatedValue(0);
@@ -38,12 +38,13 @@ export function SearchPage(props: {
   const firstError = () => String(search.first.error() ?? "");
   let list: ListRef | undefined;
 
+  let focusOnEntry = true;
   effect(() => {
     const field = input();
     if (!props.active) { field?.blur(); return; }
-    if (field && props.focusRequested) {
+    if (field && focusOnEntry) {
       queueMicrotask(() => {
-        if (props.active && props.focusRequested) { field.focus(); props.onFocused(); }
+        if (props.active && focusOnEntry) { focusOnEntry = false; field.focus(); }
       });
     }
   });
@@ -112,7 +113,7 @@ export function SearchPage(props: {
       </View>}
     </List>
     <If when={hasQuery()}><RefreshIndicator top={searchBarHeight(tabsHeight())} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
-    <SearchTopBar scroll={scroll} extraHeight={tabsHeight()}
+    <SearchTopBar back={props.back} scroll={scroll} extraHeight={tabsHeight()}
       tabs={<If when={hasQuery()}><SearchTypes types={search.types()} kind={search.kind()} select={search.switchKind} /></If>}>
       <SearchField inputRef={input.set} value={draft()} onChange={edit} onSubmit={submit} />
       <If when={!!selectedSource()}><SourcePicker current={selectedSource()!} sources={search.sourceOptions()} onSelect={search.selectSource} /></If>

@@ -9,9 +9,10 @@ import { ShelfCover } from "./ShelfCover";
 const qualityNames: Record<string, string> = { standard: "标准", high: "高品质", lossless: "无损", hires: "Hi-Res" };
 
 /** Renders source emphasis, or literal keyword matches from plain-text sources, inside one paragraph. */
-export function resultText(value: string, keyword?: string) {
+export function resultText(value: string, keyword?: string, highlight?: string) {
   if (!keyword) return value;
-  return highlightRuns(value, keyword).map(run => run.match ? <Text class="text-primary">{run.text}</Text> : run.text);
+  return highlightRuns(value, keyword).map(run => run.match
+    ? <Text style={{ color: highlight ?? token("primary") }}>{run.text}</Text> : run.text);
 }
 
 /** Shared song row. The detail page reserves its trailing slot for future actions. */

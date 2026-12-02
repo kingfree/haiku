@@ -1,0 +1,37 @@
+.playlist-row { position: relative; isolation: isolate; }
+.screen .row-open { display: flex; align-items: center; width: 100%; min-width: 0; color: inherit; }
+.row-art { position: relative; display: block; flex: none; }
+.row-art > :is(img,.mosaic) { display: grid; width: 100%; height: 100%; object-fit: cover; }
+.row-copy { min-width: 0; display: grid; gap: 5px; }
+.row-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.22; letter-spacing: -.035em; }
+.row-meta, .row-preview { font-size: 12px; line-height: 1.45; color: var(--muted-foreground); }
+.screen .row-play { position: absolute; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; right: 0; top: 50%; transform: translateY(-50%); border-radius: 50%; }
+.row-glyph { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; }
+.row-glyph svg { width: 14px; height: 14px; margin-left: 1px; }
+
+.sleeve .row-open { min-height: 119px; gap: 16px; padding: 12px 44px 12px 0; }
+.sleeve .row-art { width: 106px; height: 84px; }
+.sleeve .row-art:before { content: ''; position: absolute; right: 0; top: 2px; width: 80px; height: 80px; border-radius: 50%; background: repeating-radial-gradient(circle, transparent 0 2px, #ffffff14 2.5px, transparent 3px), conic-gradient(from 35deg,#18181a,#656268 18%,#17171a 34%,#373539 60%,#111114 77%,#49474b); }
+.sleeve .row-art > :is(img,.mosaic) { width: 84px; position: relative; border-radius: 3px; box-shadow: 0 3px 7px #21181a22; }
+.sleeve .row-title { font-size: 19px; font-weight: 640; }
+.sleeve .row-glyph { border: 1px solid var(--border); }
+
+.poster { overflow: hidden; border-radius: 14px; margin: 0 0 12px; background: var(--ink); color: white; }
+.poster .row-open { min-height: 128px; padding: 18px 46% 18px 18px; }
+.poster .row-art { position: absolute; z-index: -1; inset: 0 0 0 auto; width: 59%; mask-image: linear-gradient(90deg,transparent,#000 48%); }
+.poster .row-art > :is(img,.mosaic) { border-radius: 0; object-position: 50% 36%; }
+.poster .row-title { font-size: 22px; font-weight: 700; }
+.poster .row-meta { color: #fffD; }
+.poster .row-play { right: 6px; top: auto; bottom: 5px; transform: none; }
+.poster .row-glyph { background: #fffffff2; color: #201b20; }
+
+.index + .index { border-top: 1px solid var(--border); }
+.index .row-open { min-height: 119px; justify-content: space-between; flex-direction: row-reverse; gap: 14px; }
+.index .row-art { width: 74px; height: 80px; }
+.index .row-art > :is(img,.mosaic) { border-radius: 6px; }
+.index .row-copy { flex: 1; gap: 4px; }
+.index .row-title { font-size: 21px; font-weight: 600; }
+.index .row-meta { order: -1; font-size: 11px; }
+.index .row-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.index .row-play { right: -4px; top: calc(50% + 22px); }
+.index .row-glyph { width: 25px; height: 25px; background: #282329e8; color: white; }

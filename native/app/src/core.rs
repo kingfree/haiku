@@ -745,7 +745,7 @@ impl Core {
         SKIES.with(|c| {
             let mut c = c.borrow_mut();
             c.push_front((key, value.clone()));
-            c.truncate(32);
+            c.truncate(128);
         });
         Ok(Some(value))
     }

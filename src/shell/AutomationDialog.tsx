@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../ui/formatTimestamp";
 import { sourceTasks } from "../state/pluginSettings";
 import { Text, token, View } from "nsh";
 import { Button } from "../ui/Button";
@@ -10,24 +11,11 @@ const statusLabel: Record<string, string> = {
   succeeded: "成功", failed: "失败", skipped: "已跳过", cancelled: "已取消",
 };
 
-/** "今天 08:41", "昨天 21:03", "11-28 08:30", or with the year when it differs. */
-function when(ms: number): string {
-  const date = new Date(ms), now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((day(now) - day(date)) / 86400000);
-  if (days === 0) return `今天 ${time}`;
-  if (days === 1) return `昨天 ${time}`;
-  const md = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return date.getFullYear() === now.getFullYear() ? `${md} ${time}` : `${date.getFullYear()}-${md} ${time}`;
-}
-
 function lastRunText(task: SourceTask): string {
   if (task.running) return "正在运行…";
   if (!task.lastRun) return "尚未运行";
   const trigger = task.lastTrigger === "manual" ? "手动" : task.lastTrigger === "startup" ? "启动时" : "";
-  let text = `上次：${when(task.lastRun)}${trigger ? `（${trigger}）` : ""} ${statusLabel[task.lastStatus ?? ""] ?? ""}`;
+  let text = `上次：${formatTimestamp(task.lastRun)}${trigger ? `（${trigger}）` : ""} ${statusLabel[task.lastStatus ?? ""] ?? ""}`;
   if (task.lastMessage) text += ` · ${task.lastMessage}`;
   else if (task.lastStatus === "succeeded") text += " · 无需处理";
   return text;

@@ -535,7 +535,7 @@ impl PluginService {
             &projection_host,
             &projection_source,
             value,
-            192,
+            512,
         ))
     }
     /// Fetch another artist album page; cursors remain opaque plugin values.

@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "threads": [
+    {
+      "id": "OBSFlgKxKk",
+      "anchor": {
+        "page": "discover",
+        "x": 0,
+        "y": 0,
+        "group": "discover-layout",
+        "choice": "shelves"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:56:07.241Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "K405qRfqDF",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose shelves",
+          "at": "2026-12-02T07:56:07.241Z"
+        }
+      ]
+    },
+    {
+      "id": "KcKHvSGFFj",
+      "anchor": {
+        "page": "discover",
+        "x": 0,
+        "y": 0,
+        "round": "discover-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:56:07.746Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "il9JDFVEuu",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted discover-round",
+          "at": "2026-12-02T07:56:07.746Z"
+        }
+      ]
+    },
+    {
+      "id": "NEz9DQrk_L",
+      "anchor": {
+        "page": "playlist-rows",
+        "x": 0,
+        "y": 473,
+        "group": "playlist-row-options",
+        "choice": "row-sleeve"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T08:20:01.739Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "n6FKgxa7rA",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "row-sleeve",
+          "at": "2026-12-02T08:20:01.739Z"
+        }
+      ]
+    },
+    {
+      "id": "o_nBTDhuY1",
+      "anchor": {
+        "page": "playlist-rows",
+        "x": 0,
+        "y": 0,
+        "round": "playlist-row-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T08:20:05.455Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "Vis2ksPCyr",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit playlist-row-round",
+          "at": "2026-12-02T08:20:05.455Z"
+        }
+      ]
+    },
+    {
+      "id": "okXPdtOLqU",
+      "anchor": {
+        "page": "search",
+        "x": 0,
+        "y": 473,
+        "group": "search-entry",
+        "choice": "search-compact"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T08:26:12.243Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "KCpWwtID16",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "search-compact",
+          "at": "2026-12-02T08:26:12.243Z"
+        }
+      ]
+    },
+    {
+      "id": "oghFw2wcUQ",
+      "anchor": {
+        "page": "search",
+        "x": 0,
+        "y": 0,
+        "round": "search-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T08:26:16.369Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "JnhbbUPsQ0",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit search-round",
+          "at": "2026-12-02T08:26:16.369Z"
+        }
+      ]
+    }
+  ]
+}
