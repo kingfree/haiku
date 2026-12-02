@@ -5,19 +5,20 @@ import { NowPlayingArtwork } from "haiku/native";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { MobilePlayback } from "../playback";
-import { PlayerInfo, PlayerLyrics } from "../ui/NowPlayingContent";
-import { NowPlayingControls } from "../ui/NowPlayingControls";
+import { playerInfo, PlayerInfo, PlayerLyrics } from "../ui/NowPlayingContent";
+import { NowPlayingControls, PlayButton } from "../ui/NowPlayingControls";
 
 const tabs = ["封面", "歌词"];
 
-/** A shell overlay with two native scroll pages above a single transport. */
+/** A shell overlay with two full-width pages beneath a fixed tab bar. */
 export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => void }) {
   let pager: ScrollRef | undefined, closing = false, mounted = true;
   const page = signal(0), width = signal(windowSize().width);
   const offset = createAnimatedValue(0), drag = createAnimatedValue(0), presence = createAnimatedValue(0);
   const progress = computed(() => offset.interpolate({ inputRange: [0, width()], outputRange: [0, 1], extrapolate: "clamp" }));
   const available = signal(0);
-  const artworkOpacity = computed(() => progress().mul(-1).add(1));
+  const info = playerInfo(props.player);
+  const header = () => safeArea().top + token("mobile-player-header");
   const stride = () => token("mobile-player-tab-width") + token("mobile-player-tab-gap");
   const indicator = computed(() => progress().mul(stride()));
   const translate = computed(() => presence.mul(-1).add(1).mul(windowSize().height).add(drag));
@@ -40,8 +41,7 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
     page.set(index);
     pager?.scrollTo({ x: width() * index, animated: !reduceMotion() });
   }
-  function resize(next: number, height: number) {
-    available.set(height);
+  function resize(next: number) {
     if (next > 0 && next !== width()) {
       width.set(next);
       pager?.scrollTo({ x: next * page(), animated: false });
@@ -52,15 +52,32 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
     style={reduceMotion() ? { opacity: presence } : { transform: [{ translateY: translate() }] }}>
     <View class="absolute inset-0 pointer-events-none" style={{
       backgroundImage: `linear-gradient(to bottom, ${token("mobile-player-shade-top")}, ${token("mobile-player-shade-bottom")})` }} />
-    <View class="absolute inset-0 pointer-events-none" style={{ opacity: artworkOpacity() }}>
-      <NowPlayingArtwork header={safeArea().top + token("mobile-player-header")} available={available()} />
-    </View>
-    <View class="h-(--mobile-player-header) flex-row items-center justify-between shrink-0 px-4" style={{ marginTop: safeArea().top }}>
+    <Scroll horizontal pagingEnabled scrollbar={false} class="absolute inset-0" contentClass="flex-row items-stretch"
+      ref={r => { pager = r; }} onLayout={e => resize(e.bounds.size.width)} scrollValue={offset}
+      onScrollEnd={e => page.set(Math.min(1, Math.max(0, Math.round(e.offset.x / width()))))}>
+      <View class="h-full shrink-0 overflow-hidden" style={{ width: width() }}>
+        <View class="absolute inset-0 pointer-events-none"><NowPlayingArtwork header={header()} available={available()} /></View>
+        <View class="shrink-0" style={{ height: header() }} />
+        <View class="flex-1" onLayout={e => available.set(e.bounds.size.height)} />
+        <PlayerInfo info={info} />
+        <NowPlayingControls player={props.player} />
+      </View>
+      <View class="h-full shrink-0" style={{ width: width() }}>
+        <View class="shrink-0" style={{ height: header() }} />
+        <PlayerInfo info={info} lyrics />
+        <PlayerLyrics />
+        <View class="absolute right-(--mobile-player-inset)" style={{ bottom: safeArea().bottom + 24 }}>
+          <PlayButton player={props.player} compact />
+        </View>
+      </View>
+    </Scroll>
+    <View class="absolute inset-x-0 h-(--mobile-player-header) flex-row items-center justify-between px-4"
+      style={{ top: safeArea().top, pointerEvents: "box-none" }}>
       <Button accessibilityLabel="收起正在播放" onPress={close}
         class={`size-(--mobile-player-header) items-center justify-center active:opacity-75 ${focus}`}>
         <Icon name="down" class="size-(--mobile-player-icon)" tint={token("mobile-player-ink")} />
       </Button>
-      <View class="flex-row items-center">
+      <View class="flex-row items-center" style={{ pointerEvents: "box-none" }}>
         <Each of={tabs}>{(label, index) => <Button accessibilityLabel={label()} selected={page() === index()}
           onPress={() => select(index())}
           class={`h-(--mobile-player-header) w-(--mobile-player-tab-width) items-center justify-center active:opacity-75 ${focus}`}
@@ -73,15 +90,7 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
             top: (token("mobile-player-header") + token("mobile-player-tab-size")) / 2 + token("mobile-player-indicator-gap"),
             transform: [{ translateX: indicator() }] }} />
       </View>
-      <View class="size-(--mobile-player-header)" />
+      <View class="size-(--mobile-player-header) pointer-events-none" />
     </View>
-    <Scroll horizontal pagingEnabled scrollbar={false} class="flex-1 min-h-0" contentClass="flex-row items-stretch"
-      ref={r => { pager = r; }} onLayout={e => resize(e.bounds.size.width, e.bounds.size.height)} scrollValue={offset}
-      onScrollEnd={e => page.set(Math.min(1, Math.max(0, Math.round(e.offset.x / width()))))}>
-      <View class="h-full shrink-0" style={{ width: width() }} />
-      <PlayerLyrics width={width()} />
-    </Scroll>
-    <PlayerInfo player={props.player} />
-    <NowPlayingControls player={props.player} />
   </View>;
 }

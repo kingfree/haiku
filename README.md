@@ -74,6 +74,8 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 nsh run --target android
 ```
 
+配置好上述工具链后，运行 `python3 scripts/package-android-arm64.py` 可生成启用完整 LTO 和原生库压缩的 arm64 APK，产物在 `.nsh/out/release/`。默认使用本机 Android 调试签名。正式签名可传入 `--keystore` 和 `--key-alias`，并通过 `NSH_KEYSTORE_PASSWORD` 提供密码。
+
 ## 快速开始
 
 在仓库根目录执行：

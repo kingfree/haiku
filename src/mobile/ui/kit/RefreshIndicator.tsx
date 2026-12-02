@@ -22,9 +22,10 @@ export function createPullRefresh(key: () => string | undefined, loading: () => 
   };
 }
 
+// Mirrored around the middle bar, which leads both the pull and the beat, so the mark stays balanced.
 const bars = [
-  { height: 10, period: 620 }, { height: 18, period: 780 }, { height: 24, period: 540 },
-  { height: 14, period: 860 }, { height: 20, period: 700 },
+  { height: 10, period: 700, step: 2 }, { height: 18, period: 820, step: 1 }, { height: 24, period: 560, step: 0 },
+  { height: 18, period: 820, step: 1 }, { height: 10, period: 700, step: 2 },
 ];
 
 /** A clipped overlay follows the list's native overscroll, without participating in layout or hit testing. */
@@ -33,9 +34,9 @@ export function RefreshIndicator(p: { pull: AnimatedValue; top: number; translat
   const progress = p.pull.interpolate({ inputRange: [0, height], outputRange: [0, 1], extrapolate: "clamp" });
   const offset = progress.sub(1).mul(height / 2);
   const bump = progress.interpolate({ inputRange: [0, 0.84, 0.94, 1], outputRange: [1, 1, 1.08, 1] });
-  const lines = bars.map((bar, index) => ({
+  const lines = bars.map(bar => ({
     ...bar, beat: createAnimatedValue(1),
-    grow: progress.interpolate({ inputRange: [index * 0.08, 0.68 + index * 0.08], outputRange: [0.2, 1], extrapolate: "clamp" }),
+    grow: progress.interpolate({ inputRange: [bar.step * 0.12, 0.76 + bar.step * 0.12], outputRange: [0.2, 1], extrapolate: "clamp" }),
   }));
   const opacity = createAnimatedValue(1), playing = signal(false);
   effect(() => {
@@ -44,10 +45,10 @@ export function RefreshIndicator(p: { pull: AnimatedValue; top: number; translat
       playing.set(true);
       opacity.set(1);
       if (reduced) void opacity.keyframes([1, 0.4, 1], { duration: 1200, easing: "easeInOut", iterations: "infinite" });
-      for (const [index, line] of lines.entries()) {
+      for (const line of lines) {
         line.beat.set(1);
         if (!reduced) void line.beat.keyframes([1, 0.35, 1], {
-          duration: line.period, delay: index * 60, easing: "easeInOut", iterations: "infinite",
+          duration: line.period, delay: line.step * 80, easing: "easeInOut", iterations: "infinite",
         });
       }
     } else if (untracked(playing)) {

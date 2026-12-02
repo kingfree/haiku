@@ -22,11 +22,28 @@ const modes = {
 };
 const button = `min-w-(--mobile-touch-target) min-h-(--mobile-player-header) items-center justify-center active:opacity-75 ${focus}`;
 
-/** Shared bottom controls for the cover and lyrics pages. */
+/** The cover transport and floating lyrics control use the same playback and buffering state. */
+export function PlayButton(p: { player: MobilePlayback; compact?: boolean }) {
+  const { playing, buffering, core, command } = p.player;
+  return <Button class={button} accessibilityLabel={playing() || buffering() ? "暂停" : "播放"} onPress={() => void command(core.player.toggle())}>
+    <View class={`rounded-full bg-mobile-player-ink items-center justify-center ${p.compact ? "size-(--mobile-player-lyric-play-size)" : windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}>
+      <If when={buffering()} else={<Image src={playing() ? pause : play}
+        class={p.compact ? "size-(--mobile-player-lyric-play-icon)" : "size-(--mobile-player-play-icon)"}
+        style={{ marginLeft: playing() ? 0 : p.compact ? 2 : 3, tintColor: token("mobile-player-shade-bottom") }} />}>
+        <BufferingIcon large />
+      </If>
+    </View>
+  </Button>;
+}
+
+/** The cover page owns seeking, playback order and queue navigation. */
 export function NowPlayingControls(props: { player: MobilePlayback }) {
-  const { playing, buffering, mode, core, command, queueOpen } = props.player;
+  const { mode, core, command, queueOpen } = props.player;
   return <View class="shrink-0 px-(--mobile-player-inset)" style={{ paddingBottom: safeArea().bottom + Math.max(10, Math.min(32, windowSize().height * 0.035)) }}>
-    <NowPlayingSeekBar />
+    {/* The seek bar consumes its raw touch stream while the responder keeps the pager from intercepting the drag. */}
+    <View onStartShouldSetResponder={() => true} onResponderGrant={() => true} onResponderTerminationRequest={() => false}>
+      <NowPlayingSeekBar />
+    </View>
     <View class="flex-row items-center justify-between -mx-2" style={{ marginTop: Math.max(10, Math.min(23, windowSize().height * 0.024)) }}>
       <Button class={button} accessibilityLabel={`播放模式，当前${modes[mode()].label}`} onPress={() => void command(core.player.setMode(modes[mode()].next))}>
         <Image class="size-(--mobile-player-icon)" src={modes[mode()].icon} style={{ tintColor: token(mode() === "sequential" ? "mobile-player-secondary" : "mobile-player-ink") }} />
@@ -34,12 +51,7 @@ export function NowPlayingControls(props: { player: MobilePlayback }) {
       <Button class={button} accessibilityLabel="上一首" onPress={() => void command(core.player.previous())}>
         <Image src={previous} class="size-(--mobile-player-skip-icon)" style={{ tintColor: token("mobile-player-ink") }} />
       </Button>
-      <Button class={button} accessibilityLabel={playing() || buffering() ? "暂停" : "播放"} onPress={() => void command(core.player.toggle())}>
-        <View class={`rounded-full bg-mobile-player-ink items-center justify-center ${windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}>
-          <If when={buffering()}><BufferingIcon large /></If>
-          <If when={!buffering()}><Image src={playing() ? pause : play} class="size-(--mobile-player-play-icon)" style={{ marginLeft: playing() ? 0 : 3, tintColor: token("mobile-player-shade-bottom") }} /></If>
-        </View>
-      </Button>
+      <PlayButton player={props.player} />
       <Button class={button} accessibilityLabel="下一首" onPress={() => void command(core.player.next())}>
         <Image src={next} class="size-(--mobile-player-skip-icon)" style={{ tintColor: token("mobile-player-ink") }} />
       </Button>
