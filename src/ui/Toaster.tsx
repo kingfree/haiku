@@ -21,20 +21,20 @@ function ToastIcon(props: { tone: ToastData["tone"] }) {
   </>;
 }
 
-function ToastCard(props: { entry: () => ToastEntry }) {
+function ToastCard(props: { entry: () => ToastEntry; mobile?: boolean }) {
   const data = () => props.entry().value as ToastData;
   return <Toast testID={`toast-${data().id}`} transitionStatus={props.entry().status}
     swipeDirection="right" onDismissRequest={() => toast.dismiss(data().id)}
     accessibilityLabel={[data().title, data().description].filter(Boolean).join("，")}
-    class={`${popupSurface} w-full flex-row items-center gap-2.5 px-3 py-2.5 transition duration-200 ease-out`}
+    class={`${props.mobile ? "rounded-(--mobile-group-radius) bg-foreground px-3 py-2" : popupSurface + " w-full px-3 py-2.5"} flex-row items-center gap-2.5 transition duration-200 ease-out`}
     startingClass="opacity-0 translate-y-2" endingClass="opacity-0" swipingClass="transition-none">
-    <If when={data().tone !== "info"}><View class="shrink-0"><ToastIcon tone={data().tone} /></View></If>
-    <View class="flex-1 min-w-0 gap-0.5">
-      <Text class="font-medium text-popover-foreground" style={{ fontSize: token("control-text-size"), numberOfLines: 2 }}>
+    <If when={!props.mobile && data().tone !== "info"}><View class="shrink-0"><ToastIcon tone={data().tone} /></View></If>
+    <View class={props.mobile ? "min-w-0 shrink gap-0.5" : "flex-1 min-w-0 gap-0.5"}>
+      <Text class={props.mobile ? "font-medium text-background" : "font-medium text-popover-foreground"} style={{ fontSize: token(props.mobile ? "mobile-shelf-caption-size" : "control-text-size"), numberOfLines: 2 }}>
         {data().title}
       </Text>
       <If when={!!data().description}>
-        <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 3 }}>{data().description}</Text>
+        <Text class={props.mobile ? "text-xs text-background" : "text-xs text-muted-foreground"} style={{ numberOfLines: 3 }}>{data().description}</Text>
       </If>
     </View>
     <If when={!!data().actionLabel}>
@@ -47,7 +47,7 @@ function ToastCard(props: { entry: () => ToastEntry }) {
  * Where toasts render. Mount one at the shell root (`root`) and one inside every open
  * modal surface; the newest open outlet shows the stack, bottom center above the dock.
  */
-export function ToastOutlet(props: { root?: boolean }) {
+export function ToastOutlet(props: { root?: boolean; mobile?: boolean; bottom?: number }) {
   const id = ++nextOutlet;
   // Register untracked: `update` reads `outlets`, and NSH tracks component bodies.
   // The root outlet stays at the bottom even when a modal opens in the same first render.
@@ -59,10 +59,10 @@ export function ToastOutlet(props: { root?: boolean }) {
   // nested Dialog opens) made NSH rebuild that content, losing its state and scroll. Only
   // the entries move between outlets.
   return <Overlay class="absolute inset-x-0 bottom-(--toast-offset-bottom) items-center"
-    style={{ pointerEvents: "box-none" }}>
+    style={{ pointerEvents: "box-none", bottom: props.bottom }}>
     <ToastStack testID={top() ? "toast-stack" : undefined} placement="bottomCenter" closeOnEscape={false}
       class="w-(--toast-width)" onExpandedChange={(event) => { if (top()) toastView.setPaused(event.expanded); }}>
-      <Each of={top() ? toastView.entries() : []} key={(entry) => entry.id}>{(entry) => <ToastCard entry={entry} />}</Each>
+      <Each of={top() ? toastView.entries() : []} key={(entry) => entry.id}>{(entry) => <ToastCard entry={entry} mobile={props.mobile} />}</Each>
     </ToastStack>
   </Overlay>;
 }

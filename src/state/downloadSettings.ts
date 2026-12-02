@@ -1,5 +1,5 @@
 import type { createSettings } from "./settings";
-import { signal, cleanup, effect } from "nsh";
+import { signal, resource, cleanup, effect } from "nsh";
 import { LibraryService } from "haiku/native";
 interface DirectoryProgress {
   running: boolean; total: number; completed: number; moved: number; errors: string[];
@@ -45,4 +45,11 @@ export function downloadSettings(props: { settings: ReturnType<typeof createSett
     } catch (e) { error.set(String(e)); }
   }
   return { value, directory, naming, error, confirming, busy, progress, reported, changeDirectory, modes, pickDirectory };
+}
+
+/** Projects download filenames with the same Rust formatter used to publish a file. */
+export function downloadFilePreview(settings: ReturnType<typeof createSettings>) {
+  return resource(() => settings.value(), async () => await settings.core()!.downloads.filePreview() as {
+    directory: string; folder: string; files: string[]; embedded: string[]; hasTrack: boolean;
+  });
 }

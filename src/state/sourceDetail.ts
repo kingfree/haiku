@@ -139,8 +139,8 @@ export function createSourceDetail(props: { core: Core; reference: string; activ
     if (page.next === cursor) throw new Error("来源返回了重复的分页位置");
     albums.set([...albums(), ...page.items]); albumNext.set(page.next ?? null);
   }
-  async function play(shuffle: boolean, remember = false) {
-    const version = epoch, seen = new Set<string>(), detail = info();
+  async function allTracks() {
+    const version = epoch, seen = new Set<string>();
     const all = [...tracks()];
     let cursor = next();
     try {
@@ -148,7 +148,7 @@ export function createSourceDetail(props: { core: Core; reference: string; activ
         if (seen.has(cursor)) throw new Error("来源返回了重复的分页位置");
         seen.add(cursor);
         const page = await trackPage(cursor);
-        if (!valid(version)) return;
+        if (!valid(version)) return [];
         all.push(...page.tracks.items);
         cursor = page.tracks.next ?? null;
       }
@@ -156,11 +156,16 @@ export function createSourceDetail(props: { core: Core; reference: string; activ
       if (valid(version)) pendingPage = undefined;
     }
     tracks.set(all); next.set(null); moreError.set(""); wantMore.set(false);
+    return all;
+  }
+  async function play(shuffle: boolean, remember = false) {
+    const version = epoch, detail = info(), all = await allTracks();
+    if (!valid(version) || !all.length) return;
     await props.core.player.setMode(shuffle ? "shuffle" : "sequential");
     if (!valid(version)) return;
     await props.core.player.play(all, 0);
     if (remember && detail) recordPlaylist(detail, all.length);
   }
   return { info, tracks, albums, total, first, identity, isPlaylist, next, albumNext, canFavorite, favoriteId, setFavorite,
-    busy, error, act, play, moreBusy, moreError, loadMoreTracks, moreAlbums, requestMore: () => wantMore.set(true) };
+    busy, error, act, play, allTracks, moreBusy, moreError, loadMoreTracks, moreAlbums, requestMore: () => wantMore.set(true) };
 }

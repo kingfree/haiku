@@ -141,12 +141,14 @@ export function playFeedTrack(core: Core, entry: FeedItem) {
 }
 
 /** Restores a page's preferred source and follows enabled plugin capabilities. */
-export function useSource(props: SourceProps, capability: string, key: string) {
+export function useSource(props: SourceProps, capability: string | undefined, key: string) {
   const selected = signal<string>((props.core.settings.get() as Record<string, string>)[key] ?? "");
   const available = computed(() => props.snapshot.sources.filter(s => s.enabled).flatMap(source => {
-    const pkg = props.snapshot.packages.find(p =>
-      p.id === source.pluginId && p.enabled && p.capabilities.includes(capability));
-    return pkg ? [{ id: source.sourceId, title: source.displayName || pkg.name, logo: pkg.logo, caps: pkg.capabilities }] : [];
+    const pkg = props.snapshot.packages.find(p => p.id === source.pluginId && p.enabled);
+    if (!pkg) return [];
+    const supported = capability ? pkg.capabilities.includes(capability) : pkg.kind === "library" ||
+      pkg.capabilities.some(c => c === "home" || c === "categories.list" || c === "me.playlists" || c.startsWith("search."));
+    return supported ? [{ id: source.sourceId, title: source.displayName || pkg.name, logo: pkg.logo, caps: pkg.capabilities }] : [];
   }));
   effect(() => {
     if (props.snapshot.packages.length && !available().some(s => s.id === selected()))
@@ -161,8 +163,8 @@ export function useSource(props: SourceProps, capability: string, key: string) {
 
 /** Owns first-page refresh and cursor requests. Each layout counts its own virtual rows. */
 export function createHome(props: SourceProps & { active: boolean }, rowCount: (shelves: HomeShelf[]) => number,
-  resetScroll: () => void, options?: { retainOnRefresh: boolean }) {
-  const source = useSource(props, "home", "homeSourceId");
+  resetScroll: () => void, options?: { retainOnRefresh: boolean; source?: ReturnType<typeof useSource> }) {
+  const source = options?.source ?? useSource(props, "home", "homeSourceId");
   const feeds = signal<Record<string, HomeFeed>>({});
   const errors = signal<Record<string, string>>({});
   const current = () => feeds()[source.selected()];
@@ -173,7 +175,7 @@ export function createHome(props: SourceProps & { active: boolean }, rowCount: (
   let ahead: { cursor: string; page: Promise<HomeFeed> } | undefined;
   cleanup(() => { generation++; });
   effect(() => { if (props.active) visited.set(true); });
-  const identity = () => visited() && source.selected() ? JSON.stringify([source.selected(), revision()]) : undefined;
+  const identity = () => visited() && source.available().some(s => s.id === source.selected() && s.caps.includes("home")) ? JSON.stringify([source.selected(), revision()]) : undefined;
   const home = resource(identity, async key => {
     const [id, refresh] = JSON.parse(key) as [string, number];
     const force = refresh !== lastRefresh;

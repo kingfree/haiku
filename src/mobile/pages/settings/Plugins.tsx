@@ -1,7 +1,7 @@
-import { Image, signal, Text, View, WebView } from "nsh";
+import { computed, Image, signal, Text, View, WebView, type AnimatedValue } from "nsh";
 import { pickPlugin, sourceLogin } from "../../../state/pluginSettings";
-import type { PluginField, PluginsState } from "../../../state/plugins";
-import { Button, Group, Row, Sheet, TextField, SelectRow } from "../../ui/kit";
+import { pluginConnectionGroups, type PluginField } from "../../../state/plugins";
+import { ActionMenu, Button, Group, NavBar, Row, Sheet, SettingsList, TextField, SelectRow } from "../../ui/kit";
 import type { PageProps } from "./context";
 
 const names: Record<string, string> = {
@@ -15,25 +15,39 @@ export function capabilityLabels(capabilities: string[]) {
   return Object.keys(names).filter(key => groups.has(key)).map(key => names[key]);
 }
 
-/** Imports use the host validator for both local packages and URLs. */
-export function ImportPluginSheet(p: { state: PluginsState; open: boolean; close: () => void }) {
-  const url = signal(""), state = p.state;
-  return <Sheet open={p.open} title="导入插件" close={p.close}><TextField inset={false} title="HTTPS URL" value={url()} change={url.set} placeholder="https://…" />
-    <Button variant="primary" title="从 URL 导入" disabled={state.busy() || !url().trim().startsWith("https://")} onPress={() => void state.run(async c => { await c.plugins.importPackage(url().trim()); url.set(""); p.close(); })} />
-    <Each of={[["zip","ZIP 文件"],["typescript","TypeScript 文件"],["directory","本地目录"]]}>{entry => <Button title={entry()[1]} disabled={state.busy()}
-      onPress={() => void state.run(async c => { await pickPlugin(c, entry()[0]); p.close(); })} />}</Each>
-    <If when={!!state.error()}><Text class="text-destructive">{state.error()}</Text></If></Sheet>;
-}
+const importKinds = [
+  { value: "url", title: "HTTPS URL" }, { value: "zip", title: "ZIP 文件" },
+  { value: "typescript", title: "TypeScript 文件" }, { value: "directory", title: "本地目录" },
+];
 
-/** The package switch and the detail link have independent touch targets. */
-export function Plugins(p: PageProps & { importing: boolean; close: () => void }) {
+/** Package groups follow enabled state and the host's usable source instances. */
+export function Plugins(p: PageProps & { scroll: AnimatedValue }) {
   const state = p.plugins;
-  return <><Group><Each of={state.value().packages} key={pkg => pkg.id}>{(pkg, i) => <Row first={!i()} plugin logo={pkg().logo} fallbackIcon="plug"
-    title={pkg().name} note={["v" + pkg().version, capabilityLabels(pkg().capabilities).join(" ")].filter(Boolean).join(" · ")}
-    checked={pkg().enabled} disabled={state.busy()} toggle={on => void state.run(c => c.plugins.setPackageEnabled(pkg().id, on))}
-    onPress={() => p.open("plugin", pkg().name, pkg().id)} />}</Each>
-    <If when={!state.value().packages.length}><Row first title="还没有插件" /></If></Group>
-    <ImportPluginSheet state={state} open={p.importing} close={p.close} /></>;
+  const enteringUrl = signal(false), url = signal("");
+  function selectImport(kind: string) {
+    if (kind === "url") {
+      url.set("");
+      state.error.set("");
+      enteringUrl.set(true);
+    } else {
+      void state.run(c => pickPlugin(c, kind));
+    }
+  }
+  const groups = computed(() => pluginConnectionGroups(state.value()));
+  return <><SettingsList scroll={p.scroll} bottom={p.bottom} groups={groups()} id={r => r.pkg.id}
+    footer={<View><If when={!state.value().packages.length}><Group><Row first title="还没有插件" /></Group></If>
+      <If when={!!state.error()}><Text class="mt-2 text-destructive">{state.error()}</Text></If></View>}>
+    {(row, i) => <Row first={!i()} plugin logo={row().pkg.logo} fallbackIcon="plug" title={row().pkg.name} note={row().note}
+      checked={row().pkg.enabled} disabled={state.busy()} toggle={on => void state.run(c => c.plugins.setPackageEnabled(row().pkg.id, on))}
+      onPress={() => p.open("plugin", row().pkg.name, row().pkg.id)} />}</SettingsList>
+    <NavBar title={p.route.title} back={p.back} scroll={p.scroll}
+      trailing={<ActionMenu title="导入" trailing disabled={state.busy()} items={importKinds} onSelect={selectImport} />} />
+    <Sheet open={enteringUrl()} title="从 HTTPS URL 导入" close={() => enteringUrl.set(false)}>
+      <TextField inset={false} title="插件包地址" value={url()} change={url.set} placeholder="https://…" />
+      <Button variant="primary" title="导入" disabled={state.busy() || !url().trim().startsWith("https://")}
+        onPress={() => void state.run(async c => { await c.plugins.importPackage(url().trim()); enteringUrl.set(false); })} />
+      <If when={!!state.error()}><Text class="text-destructive">{state.error()}</Text></If>
+    </Sheet></>;
 }
 
 /** Login methods exposed by the host, in the plugin's declared order. */

@@ -39,3 +39,15 @@ export function logViewer(props: { core: Core }) {
   }
   return { service, channel, level, source, query, limit, expanded, confirming, error, filter, filtered, refilter, result, data, loading, act };
 }
+
+/** Selects a section of the shipped inventory using the headings from its generator. */
+export function noticeText(section?: string) {
+  const { notices } = aboutInfo();
+  if (!section) return notices;
+  const rust = notices.indexOf("Rust 依赖许可证清单");
+  const iconoir = notices.indexOf("Iconoir icons — MIT");
+  const undraw = notices.indexOf("unDraw illustrations");
+  if (section === "rust") return notices.slice(rust, iconoir);
+  if (section === "iconoir") return notices.slice(iconoir, undraw);
+  return notices.slice(undraw);
+}

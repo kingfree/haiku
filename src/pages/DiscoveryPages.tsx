@@ -1,5 +1,5 @@
 import { createHome, createHomeSections, sectionRows, useSource, type FeedItem, type HomeSection } from "../state/home";
-import { cleanup, effect, List, resource, Scroll, signal, Text, token, View, type ListRef, type ScrollRef } from "nsh";
+import { effect, List, resource, Scroll, signal, Text, token, View, type ListRef, type ScrollRef } from "nsh";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../state/plugins";
 import type { Route } from "../shell/navigation";
@@ -7,14 +7,14 @@ import { Button } from "../ui/Button";
 import { CardShelf, CategoryChip, CategoryGroup, ErrorState, HomeSkeleton, Shelf, Spinner } from "../ui/Discovery";
 import { EmptyState } from "../ui/EmptyState";
 import { entityRoute } from "./SourceContent";
-import { CategoryDetail, type CategoryPlaylist } from "./CategoryDetail";
+import { categoryPlaylists, type CategoryIndex } from "../state/categories";
+import { CategoryDetail } from "./CategoryDetail";
 import { feedGap, FeedRow } from "./HomeFeed";
 import { usePageRefresh } from "../shell/pageRefresh";
 import { usePageSource } from "../shell/pageSource";
 import { HomeEntries } from "./HomeEntries";
 import { HomeTracks } from "./HomeTracks";
 import { navigationScroll, NavigationScrollArea, NavigationScrollHeader } from "../ui/Chrome";
-type Categories={groups:{title:string;items:{id:string;title:string}[]}[];sorts?:{id:string;title:string}[]};
 type Props={core:Core;active:boolean;snapshot:PluginSnapshot;route:Route;navigate:(route:Route)=>void;settings:()=>void};
 function useToolbarSource(active:()=>boolean,state:ReturnType<typeof useSource>,onChange?:()=>void) {
   usePageSource({
@@ -87,8 +87,6 @@ export function CategoriesPage(props:Props) {
   useToolbarSource(()=>props.active,state,()=>{category.set("");sort.set("");props.navigate({kind:"categories"});});
   const scrolled=navigationScroll(()=>props.active);
   let scroll:ScrollRef|undefined;
-  const items=signal<CategoryPlaylist[]>([]),total=signal<number|null>(null),next=signal<string|null>(null),moreError=signal(""),busy=signal(false);
-  let epoch=0,closed=false;cleanup(()=>{closed=true;epoch++;});
   effect(()=>{
     const r=props.route;
     if(r.kind==="categories"){
@@ -98,29 +96,13 @@ export function CategoriesPage(props:Props) {
     }
   });
   effect(()=>{category();scroll?.scrollTo({y:0,animated:false});scrolled(false);});
-  const groups=resource(()=>props.active&&state.selected()?state.selected():undefined,async s=>await props.core.sources.categories(s) as Categories);
+  const groups=resource(()=>props.active&&state.selected()?state.selected():undefined,async s=>await props.core.sources.categories(s) as CategoryIndex);
   const currentGroup=()=>groups()?.groups.find(g=>g.items.some(c=>c.id===category()));
   const categoryTitle=()=>currentGroup()?.items.find(c=>c.id===category())?.title || title() || "分类歌单";
   const sourceName=()=>state.available().find(s=>s.id===state.selected())?.title;
   effect(()=>{const sorts=groups()?.sorts??[];if(!sorts.some((s:any)=>s.id===sort()))sort.set(sorts[0]?.id??"");});
   const identity=()=>props.active&&state.selected()&&category()?JSON.stringify([state.selected(),category(),sort()]):undefined;
-  const result=resource(identity,async key=>{
-    const v=++epoch;items.set([]);total.set(null);next.set(null);moreError.set("");busy.set(false);
-    const [s,c,o]=JSON.parse(key);const page=await props.core.sources.categoryPlaylists(s,c,o||null,null) as any;
-    if(!closed&&v===epoch&&identity()===key){
-      items.set(page.items);
-      next.set(page.next??null);
-      total.set(typeof page.total==="number"?page.total:null);
-    }
-  });
-  async function more(){const key=identity(),v=epoch,cursor=next();if(!key||!cursor||busy())return;busy.set(true);moreError.set("");
-    try{const [s,c,o]=JSON.parse(key);const page=await props.core.sources.categoryPlaylists(s,c,o||null,cursor) as any;
-      if(!closed&&v===epoch&&identity()===key){
-        items.set([...items(),...page.items]);
-        next.set(page.next??null);
-        if(typeof page.total==="number")total.set(page.total);
-      }}
-    catch(e){if(v===epoch)moreError.set(String(e));}finally{if(v===epoch)busy.set(false);}}
+  const { first: result, items, total, next, busy, moreError, more } = categoryPlaylists(props.core, identity);
   function choose(id:string,name:string){
     title.set(name);
     category.set(id);

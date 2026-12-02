@@ -25,17 +25,17 @@ export function SearchTopBar(props: { scroll: AnimatedValue; children: JSX.Eleme
 const shape = "flex-1 min-w-0 h-(--mobile-search-height) flex-row items-center px-(--mobile-search-inset) gap-(--mobile-search-gap) rounded-full bg-mobile-search-surface";
 const label = "搜索歌曲、歌手、歌单";
 
-type SearchFieldProps = { onOpen: () => void } | {
+type SearchFieldProps = { onOpen: () => void; trailing?: JSX.Element } | {
   value: string; placeholder?: string; onChange: (value: string) => void; onSubmit: (value: string) => void; inputRef: (node: InputRef) => void;
 };
 
 /** The discovery shortcut and editable search field share geometry, icon and material. */
 export function SearchField(props: SearchFieldProps) {
   const icon = <Icon name="search" class="size-(--mobile-search-icon-size)" color="muted-foreground" />;
-  if ("onOpen" in props) return <Button class={`${shape} active:opacity-60 ${focus}`}
+  if ("onOpen" in props) return <View class={shape}><Button class={`flex-1 min-w-0 h-full flex-row items-center gap-(--mobile-search-gap) active:opacity-60 ${focus}`}
     hitSlop={(token("mobile-touch-target") - token("mobile-search-height")) / 2} accessibilityLabel={label} onPress={props.onOpen}>
     {icon}<Text class="text-muted-foreground" style={{ fontSize: token("mobile-search-text-size"), numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1 }}>{label}…</Text>
-  </Button>;
+  </Button>{props.trailing}</View>;
   let input: InputRef;
   return <View class={shape}>
     {icon}

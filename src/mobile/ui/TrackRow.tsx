@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { artistCredit, type HomeTrack } from "../../state/home";
 import { highlightRuns, stripHighlight } from "../../state/search";
 import { focus } from "../../ui/Button";
+import type { Accent } from "../../ui/theme";
 import { Icon } from "../../ui/Icon";
 import { ShelfCover } from "./ShelfCover";
 
@@ -15,21 +16,24 @@ export function resultText(value: string, keyword?: string, highlight?: string) 
     ? <Text style={{ color: highlight ?? token("primary") }}>{run.text}</Text> : run.text);
 }
 
-/** Shared song row. The detail page reserves its trailing slot for future actions. */
+/** Shared song row. Playback controls can be supplied alongside the row. */
 export function TrackRow(props: {
-  track: HomeTrack; keyword?: string; playing: boolean; disabled?: boolean; trailing: "more" | "play"; onPlay: () => void;
+  track: HomeTrack; accent?: Accent; keyword?: string; playing: boolean; disabled?: boolean; trailing?: "play"; onPlay: () => void;
 }) {
   const quality = () => props.track.quality?.[0];
+  const hiRes = () => ["hires", "hi-res"].includes(quality()?.toLowerCase() ?? "");
   return <View class="h-(--mobile-track-height) flex-row items-center">
     <Button selected={props.playing} disabled={props.disabled} accessibilityLabel={`播放${props.keyword ? stripHighlight(props.track.title) : props.track.title}`} onPress={props.onPlay}
       class={`flex-1 min-w-0 h-full flex-row items-center gap-(--mobile-card-gap) active:opacity-60 ${focus}`}>
       <ShelfCover src={props.track.cover} class="size-(--mobile-track-cover-size) rounded-(--radius-inset)" />
       <View class="flex-1 min-w-0 gap-(--mobile-track-text-gap)">
         <Text class={props.playing ? "w-full font-medium text-primary" : "w-full font-medium text-foreground"}
-          style={{ fontSize: token("mobile-track-title-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>{resultText(props.track.title, props.keyword)}</Text>
+          style={{ color: props.playing ? props.accent?.primary : undefined, fontSize: token("mobile-track-title-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>{resultText(props.track.title, props.keyword)}</Text>
         <View class="flex-row items-center gap-(--mobile-label-gap)">
-          <If when={!!quality()}><View class="shrink-0 rounded-full bg-muted px-(--mobile-track-quality-px) py-(--mobile-track-quality-py)">
-            <Text class="text-muted-foreground" style={{ fontSize: token("mobile-track-quality-size"), numberOfLines: 1 }}>
+          <If when={!!quality()}><View class="shrink-0 rounded-full bg-muted px-(--mobile-track-quality-px) py-(--mobile-track-quality-py)"
+            style={{ backgroundColor: hiRes() ? (props.accent?.primary ?? token("primary")).slice(0, 7) + "26" : undefined }}>
+            <Text class={hiRes() ? "font-semibold text-primary-soft-foreground" : "text-muted-foreground"}
+              style={{ color: hiRes() ? props.accent?.onSoft : undefined, fontSize: token("mobile-track-quality-size"), numberOfLines: 1 }}>
               {qualityNames[quality()!] ?? quality()}
             </Text>
           </View></If>
@@ -43,9 +47,6 @@ export function TrackRow(props: {
         <Icon name="play" class="size-(--mobile-track-play-icon-size)" color="muted-foreground" />
       </View></If>
     </Button>
-    <If when={props.trailing === "more"}><View class="w-(--mobile-touch-target) h-full items-center justify-center">
-      <Icon name="more" class="size-(--mobile-track-play-icon-size)" color="muted-foreground" />
-    </View></If>
   </View>;
 }
 

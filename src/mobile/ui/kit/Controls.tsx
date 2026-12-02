@@ -1,5 +1,6 @@
 import { computed, createAnimatedValue, effect, reduceMotion, signal, Text, token, View, type InputRef, type JSX } from "nsh";
 import { Button as Pressable, Input, Slider as Range, Switch as Toggle } from "nsh/base";
+import { Icon, type IconName } from "../../../ui/Icon";
 import { focus } from "../../../ui/Button";
 
 /** Values stay independent of their localized option labels. */
@@ -15,11 +16,20 @@ const tones = {
 } as const;
 
 /** A 44-point action that uses the same press and disabled states in forms and sheets. */
-export function Button(p: { title: string; onPress: () => void; variant?: keyof typeof tones; disabled?: boolean }) {
+export function Button(p: { title: string; onPress: () => void; variant?: keyof typeof tones; pill?: boolean | "compact"; disabled?: boolean;
+  iconOnly?: IconName; selected?: boolean; colors?: { background: string; foreground: string; border?: string } }) {
   const tone = () => tones[p.variant ?? "text"];
-  return <Pressable accessibilityLabel={p.title} disabled={p.disabled} onPress={p.onPress}
-    class={`h-(--mobile-touch-target) px-3 items-center justify-center rounded-full active:opacity-60 disabled:opacity-40 ${tone()[0]} ${focus}`}>
-    <Text class={`text-sm font-medium ${tone()[1]}`}>{p.title}</Text></Pressable>;
+  const compact = () => p.pill === "compact";
+  const backdrop = () => compact()
+    ? (p.iconOnly ? "inset-1 rounded-full" : "inset-x-0 inset-y-1 rounded-full")
+    : (p.pill ? "inset-0 rounded-full" : "inset-x-0 inset-y-1.5 rounded-(--radius-panel)");
+  return <Pressable accessibilityLabel={p.title} disabled={p.disabled} selected={p.selected} onPress={p.onPress}
+    class={`min-w-(--mobile-touch-target) h-(--mobile-touch-target) ${p.iconOnly ? "w-(--mobile-touch-target) shrink-0" : compact() ? "px-5" : "px-3"} items-center justify-center active:opacity-60 disabled:opacity-40 ${focus}`}>
+    <View class={`absolute ${backdrop()} ${tone()[0]}`}
+      style={{ backgroundColor: p.colors?.background, borderColor: p.colors?.border, borderWidth: p.colors?.border ? 1 : 0 }} />
+    <If when={!!p.iconOnly} else={<Text class={`text-sm font-medium ${tone()[1]}`} style={{ color: p.colors?.foreground }}>{p.title}</Text>}>
+      <Icon name={p.iconOnly!} class={compact() ? "size-(--mobile-track-play-icon-size)" : undefined} tint={p.colors?.foreground} />
+    </If></Pressable>;
 }
 
 /** The Rust switch owns focus, keyboard activation and checked semantics for the whole row. */
@@ -31,12 +41,12 @@ export function Switch(p: { title: string; checked: boolean; standalone?: boolea
     else void fraction.timing(target, { duration: 180, easing: "easeOut" });
   });
   const trackColor = computed(() => fraction.interpolate({ inputRange: [0, 1], outputRange: [token("mobile-switch-off"), token("primary")] }));
-  const travel = fraction.mul(14);
+  const travel = fraction.mul(token("mobile-switch-width") - token("mobile-switch-thumb-width") - 2 * token("mobile-switch-inset"));
   return <Toggle class={`${p.standalone ? "min-w-11 pr-3 justify-end" : "flex-1 px-3 py-3 active:bg-muted"} self-stretch flex-row items-center gap-3 active:opacity-60 disabled:opacity-40 ${focus}`}
     checked={p.checked} disabled={p.disabled} accessibilityLabel={p.title} onChange={e => p.toggle(e.checked)} trackClass="hidden" thumbClass="hidden">
     {p.children}
-    <View class="w-[34px] h-5 rounded-full p-0.5 shrink-0 justify-center pointer-events-none" style={{ backgroundColor: trackColor() }}>
-      <View class="size-4 rounded-full bg-mobile-kit-thumb" style={{ boxShadow: thumbShadow(), transform: [{ translateX: travel }] }} />
+    <View class="w-(--mobile-switch-width) h-5 rounded-full p-(--mobile-switch-inset) shrink-0 justify-center pointer-events-none" style={{ backgroundColor: trackColor() }}>
+      <View class="w-(--mobile-switch-thumb-width) h-full rounded-full bg-mobile-kit-thumb" style={{ boxShadow: thumbShadow(), transform: [{ translateX: travel }] }} />
     </View></Toggle>;
 }
 

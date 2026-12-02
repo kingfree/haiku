@@ -127,6 +127,35 @@ impl Service {
     pub fn snapshot(&self) -> Vec<Item> {
         self.state.lock().unwrap().items.clone()
     }
+    /// Preview the configured layout using a recent download, or the template variables on a new installation.
+    pub fn file_preview(&self) -> Result<Value> {
+        let settings = self.settings.get();
+        let directory = if settings.download_dir.is_empty() {
+            self.default_directory()?
+        } else {
+            PathBuf::from(&settings.download_dir)
+        };
+        let state = self.state.lock().unwrap();
+        let item = state.items.iter().max_by_key(|item| item.enqueued_at);
+        let extension = item.and_then(|i| i.path.as_deref()).and_then(|p| Path::new(p).extension())
+            .and_then(|ext| ext.to_str()).unwrap_or("{音频格式}");
+        let relative = relative_path(item, &settings, &settings.download_quality, extension);
+        let mut files = vec![relative.file_name().unwrap().to_string_lossy().into_owned()];
+        let mut embedded = Vec::new();
+        for (mode, label, ext) in [
+            (&settings.download_cover_mode, "封面", "{图片格式}"),
+            (&settings.download_lyrics_mode, "歌词", "lrc"),
+        ] {
+            if sidecars_enabled(mode) {
+                files.push(relative.with_extension(ext).file_name().unwrap().to_string_lossy().into_owned());
+            }
+            if embeds(mode) {
+                embedded.push(label);
+            }
+        }
+        Ok(json!({"directory": directory, "folder": directory.join(relative.parent().unwrap()),
+            "files": files, "embedded": embedded, "hasTrack": item.is_some()}))
+    }
     pub(crate) fn flush(&self) -> Result<()> { self.save(&self.state.lock().unwrap()) }
     pub fn subscribe(&self) -> watch::Receiver<Vec<Item>> {
         self.events.subscribe()
@@ -487,7 +516,7 @@ impl Service {
         Self::current(&mut state, key, id)?;
         let extension = downloader::detect_extension(&temp, None, content_type.as_deref())
             .unwrap_or_else(|| "mp3".into());
-        let relative = relative_path(&item, &settings, &extension);
+        let relative = relative_path(Some(&item), &settings, &item.quality, &extension);
         let final_path = reserve(&state, &directory.join(relative), &key)?;
         let done = downloader::finalize(
             &temp,
@@ -854,42 +883,30 @@ fn sanitize(raw: &str, fallback: &str) -> String {
     }
 }
 fn relative_path(
-    item: &Item,
+    item: Option<&Item>,
     settings: &haiku_store::settings::Settings,
+    quality: &str,
     extension: &str,
 ) -> PathBuf {
-    let artist = haiku_library::service::artist_names(&item.track).join(" / ");
-    let album = item
-        .track
-        .album
-        .as_ref()
-        .map(|a| a.title.as_str())
-        .unwrap_or("");
-    let provider = item.reference_track["provider"]
-        .as_str()
-        .unwrap_or(&item.track.source);
+    let artist = item.map(|i| haiku_library::service::artist_names(&i.track).join(" / "));
+    let artist = artist.as_deref().unwrap_or("{artist}");
+    let album = item.map_or("{album}", |i| i.track.album.as_ref().map_or("", |a| a.title.as_str()));
+    let provider = item.map_or("{provider}", |i| i.reference_track["provider"].as_str().unwrap_or(&i.track.source));
+    let index = item.map_or_else(|| "{index}".into(), |i| i.index.map(|n| n.to_string()).unwrap_or_default());
     let mut name = settings.download_naming.clone();
     for (token, value) in [
-        ("title", item.track.title.clone()),
-        ("artist", artist.clone()),
-        ("album", album.into()),
-        ("provider", provider.into()),
-        ("quality", item.quality.clone()),
-        (
-            "index",
-            item.index.map(|i| i.to_string()).unwrap_or_default(),
-        ),
+        ("title", item.map_or("{title}", |i| i.track.title.as_str())),
+        ("artist", artist), ("album", album), ("provider", provider),
+        ("quality", quality), ("index", &index),
     ] {
-        name = name.replace(&format!("{{{token}}}"), &value);
+        name = name.replace(&format!("{{{token}}}"), value);
     }
     let mut path = match settings.download_layout.as_str() {
-        "artist" => PathBuf::from(sanitize(&artist, "未知艺术家")),
+        "artist" => PathBuf::from(sanitize(artist, "未知艺术家")),
         "artist-album" => {
-            PathBuf::from(sanitize(&artist, "未知艺术家")).join(sanitize(album, "未知专辑"))
+            PathBuf::from(sanitize(artist, "未知艺术家")).join(sanitize(album, "未知专辑"))
         }
-        "playlist" => item
-            .playlist_name
-            .as_ref()
+        "playlist" => item.map_or(Some("{playlist}"), |i| i.playlist_name.as_deref())
             .map(|p| PathBuf::from(sanitize(p, "未命名")))
             .unwrap_or_default(),
         "provider" => PathBuf::from(sanitize(provider, "未知来源")),

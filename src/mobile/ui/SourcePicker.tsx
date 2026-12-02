@@ -1,6 +1,6 @@
 import { Image, List, signal, token, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 import { Choice } from "./kit";
+import { GlassPopover } from "./GlassPopover";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 
@@ -24,16 +24,15 @@ export function SourcePicker(props: {
   return <View class="shrink-0">
     <If when={props.sources.length === 1}><PickerFace source={props.current} disabled /></If>
     <If when={props.sources.length > 1}>
-      <Popover open={open()} onOpenChange={e => open.set(e.open)} align="end" margin={token("mobile-page-inset")}
-        popupClass="rounded-(--mobile-group-radius) p-(--mobile-label-gap) bg-mobile-group-surface"
+      <GlassPopover open={open()} onOpenChange={open.set}
         trigger={<PickerFace source={props.current} disabled={false} />}>
         <List role="menu" each={props.sources} keyExtractor={s => s.id} estimatedItemSize={token("mobile-touch-target")}
           style={{ width: Math.min(token("mobile-source-menu-width"), windowSize().width - 2 * token("mobile-page-inset")) - 2 * token("mobile-label-gap"),
             height: Math.min(props.sources.length * token("mobile-touch-target"), windowSize().height / 2) }}>
-          {source => <Choice source title={source().title} logo={source().logo} selected={source().id === props.current.id}
+          {source => <Choice menu source title={source().title} logo={source().logo} selected={source().id === props.current.id}
             onPress={() => { open.set(false); props.onSelect(source().id); }} />}
         </List>
-      </Popover>
+      </GlassPopover>
     </If>
   </View>;
 }

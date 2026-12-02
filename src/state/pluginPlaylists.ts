@@ -86,12 +86,13 @@ export function playlistCounts(items: readonly PluginPlaylistItem[]) {
 type RemoteState = { signature: string; pending: boolean; items?: RemoteEntity[]; authRequired?: boolean; error?: string };
 
 /** Retains each source's response while observing local collection edits independently. */
-export function createPluginPlaylists(props: { core: Core; snapshot?: PluginSnapshot; active: boolean }, preloadAll = false) {
+export function createPluginPlaylists(props: { core: Core; snapshot?: PluginSnapshot; sourceId?: string; active: boolean }, preloadAll = false) {
   const { collections } = mirrorCollections(props.core);
   const sources = computed(() => playlistSources(props.snapshot, collections()));
   const selection = signal("");
   const source = computed<PlaylistSource | undefined>(previous => {
     const available = sources(), selected = available.find(s => s.id === selection());
+    if (props.sourceId !== undefined) return available.find(s => s.id === props.sourceId);
     // A disabled source can still be browsed later through its saved collections.
     if (previous?.hasRemote && previous.id === selected?.id && !selected.hasRemote) return available[0];
     return selected ?? available[0];

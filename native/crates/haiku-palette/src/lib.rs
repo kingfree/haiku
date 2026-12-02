@@ -73,6 +73,22 @@ pub struct CoverTheme {
     pub progress_buffered: RgbaColor,
 }
 
+impl CoverTheme {
+    /// The surface a cover edge dissolves into: the edge's own colour, moved in tone only as far
+    /// as the player's text needs. Light text stays readable up to tone 48, dark text from 72.
+    pub fn edge_surface(&self, sample: [u8; 4]) -> RgbaColor {
+        let [r, g, b, a] = sample;
+        let (r, g, b) = composite_over(RgbaColor::new(r, g, b, a), self.background);
+        let edge = Hct::new(Rgb::new(r, g, b));
+        let tone = if self.is_light {
+            edge.get_tone().clamp(72., 96.)
+        } else {
+            edge.get_tone().clamp(8., 48.)
+        };
+        RgbaColor::from_hct(edge.get_hue(), edge.get_chroma().min(40.), tone, 1.)
+    }
+}
+
 fn relative_luminance(r: u8, g: u8, b: u8) -> f64 {
     let linear = |c: u8| {
         let v = f64::from(c) / 255.0;
@@ -340,7 +356,8 @@ fn dominant_rgba(width: u32, height: u32, pixels: &[u8]) -> Result<Option<Domina
     Ok(Some(Dominant { hue, chroma, tone, average_tone }))
 }
 
-fn decode_limited<R: std::io::BufRead + std::io::Seek>(
+/// Decodes artwork under the same size and memory limits as palette extraction.
+pub fn decode_cover<R: std::io::BufRead + std::io::Seek>(
     mut reader: image::ImageReader<R>,
 ) -> Result<image::RgbaImage, String> {
     let mut limits = image::Limits::default();
@@ -357,7 +374,7 @@ pub fn extract_cover_theme_file(path: impl AsRef<Path>) -> Result<CoverTheme, St
         .map_err(|e| e.to_string())?
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    let image = decode_limited(reader)?;
+    let image = decode_cover(reader)?;
     extract_cover_theme_rgba(image.width(), image.height(), image.as_raw())
 }
 
@@ -404,7 +421,7 @@ pub fn extract_cover_sky_bytes(bytes: &[u8]) -> Result<Option<CoverSky>, String>
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    let image = decode_limited(reader)?;
+    let image = decode_cover(reader)?;
     extract_cover_sky_rgba(image.width(), image.height(), image.as_raw())
 }
 

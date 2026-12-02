@@ -5,10 +5,9 @@ import { NowPlayingArtwork } from "haiku/native";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { MobilePlayback } from "../playback";
-import { PlayerCover, PlayerLyrics } from "../ui/NowPlayingContent";
+import { PlayerInfo, PlayerLyrics } from "../ui/NowPlayingContent";
 import { NowPlayingControls } from "../ui/NowPlayingControls";
 
-const imageBlur = ["android", "ios", "macos"].includes(platform.os);
 const tabs = ["封面", "歌词"];
 
 /** A shell overlay with two native scroll pages above a single transport. */
@@ -17,6 +16,8 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
   const page = signal(0), width = signal(windowSize().width);
   const offset = createAnimatedValue(0), drag = createAnimatedValue(0), presence = createAnimatedValue(0);
   const progress = computed(() => offset.interpolate({ inputRange: [0, width()], outputRange: [0, 1], extrapolate: "clamp" }));
+  const available = signal(0);
+  const artworkOpacity = computed(() => progress().mul(-1).add(1));
   const stride = () => token("mobile-player-tab-width") + token("mobile-player-tab-gap");
   const indicator = computed(() => progress().mul(stride()));
   const translate = computed(() => presence.mul(-1).add(1).mul(windowSize().height).add(drag));
@@ -39,7 +40,8 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
     page.set(index);
     pager?.scrollTo({ x: width() * index, animated: !reduceMotion() });
   }
-  function resize(next: number) {
+  function resize(next: number, height: number) {
+    available.set(height);
     if (next > 0 && next !== width()) {
       width.set(next);
       pager?.scrollTo({ x: next * page(), animated: false });
@@ -50,17 +52,17 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
     style={reduceMotion() ? { opacity: presence } : { transform: [{ translateY: translate() }] }}>
     <View class="absolute inset-0 pointer-events-none" style={{
       backgroundImage: `linear-gradient(to bottom, ${token("mobile-player-shade-top")}, ${token("mobile-player-shade-bottom")})` }} />
-    <If when={imageBlur}><View class="absolute inset-0 pointer-events-none" style={{ opacity: 0.16 }}>
-      <NowPlayingArtwork blur={token("mobile-player-backdrop-blur")} />
-    </View></If>
-    <View class="h-(--mobile-player-header) flex-row items-center justify-between shrink-0" style={{ marginTop: safeArea().top }}>
+    <View class="absolute inset-0 pointer-events-none" style={{ opacity: artworkOpacity() }}>
+      <NowPlayingArtwork header={safeArea().top + token("mobile-player-header")} available={available()} />
+    </View>
+    <View class="h-(--mobile-player-header) flex-row items-center justify-between shrink-0 px-4" style={{ marginTop: safeArea().top }}>
       <Button accessibilityLabel="收起正在播放" onPress={close}
         class={`size-(--mobile-player-header) items-center justify-center active:opacity-75 ${focus}`}>
         <Icon name="down" class="size-(--mobile-player-icon)" tint={token("mobile-player-ink")} />
       </Button>
       <View class="flex-row items-center">
         <Each of={tabs}>{(label, index) => <Button accessibilityLabel={label()} selected={page() === index()}
-          hitSlop={{ left: 7, right: 7 }} onPress={() => select(index())}
+          onPress={() => select(index())}
           class={`h-(--mobile-player-header) w-(--mobile-player-tab-width) items-center justify-center active:opacity-75 ${focus}`}
           style={{ marginLeft: index() ? token("mobile-player-tab-gap") : 0 }}>
           <Text class={page() === index() ? "font-semibold text-mobile-player-ink" : "text-mobile-player-inactive"}
@@ -74,11 +76,12 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
       <View class="size-(--mobile-player-header)" />
     </View>
     <Scroll horizontal pagingEnabled scrollbar={false} class="flex-1 min-h-0" contentClass="flex-row items-stretch"
-      ref={r => { pager = r; }} onLayout={e => resize(e.bounds.size.width)} scrollValue={offset}
+      ref={r => { pager = r; }} onLayout={e => resize(e.bounds.size.width, e.bounds.size.height)} scrollValue={offset}
       onScrollEnd={e => page.set(Math.min(1, Math.max(0, Math.round(e.offset.x / width()))))}>
-      <PlayerCover player={props.player} width={width()} showLyrics={() => select(1)} />
-      <PlayerLyrics player={props.player} width={width()} />
+      <View class="h-full shrink-0" style={{ width: width() }} />
+      <PlayerLyrics width={width()} />
     </Scroll>
+    <PlayerInfo player={props.player} />
     <NowPlayingControls player={props.player} />
   </View>;
 }

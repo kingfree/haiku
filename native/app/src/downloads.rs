@@ -113,6 +113,11 @@ impl DownloadService {
         }
         serde_json::to_value(report).map_err(|e| e.to_string())
     }
+    /// Project the current naming, layout and sidecar settings without creating files.
+    pub async fn file_preview(this: Instance<Self>) -> Result<JsonValue, String> {
+        let service = this.with(|s| s.service.clone());
+        blocking(move || service.file_preview()).await.map_err(|e| e.to_string())?
+    }
     /// Read directory migration progress and per-file errors independently of the task list.
     pub fn directory_snapshot(&self) -> JsonValue {
         serde_json::to_value(self.service.directory_snapshot()).unwrap()

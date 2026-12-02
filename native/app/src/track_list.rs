@@ -2,8 +2,8 @@
 use crate::track_source::{self, Source};
 use haiku_library::service::artist_names;
 #[cfg(not(target_os = "macos"))]
-use nsh_base::{context_menu, menu};
-use nsh_base::{menu_item, submenu, theme};
+use nsh_base::{context_menu, menu, menu_item, submenu};
+use nsh_base::theme;
 use nsh_core::{PressEvent, prelude::*};
 use std::collections::BTreeSet;
 
@@ -96,6 +96,7 @@ fn targets(props: TrackListProps, at: Position) -> Vec<String> {
         vec![id]
     }
 }
+#[cfg(not(target_os = "macos"))]
 fn command(
     props: TrackListProps,
     at: Position,
@@ -123,6 +124,7 @@ fn selected_tracks(props: TrackListProps, at: Position) -> Vec<haiku_model::Trac
         .filter_map(|id| s.provider.track(id))
         .collect()
 }
+#[cfg(not(target_os = "macos"))]
 fn commands(props: TrackListProps, at: Position, cx: Scope<TrackListEvent>) -> impl IntoElement {
     let bridge = crate::presentation::get().map(|p| p.bridge.clone());
     let store = bridge.as_ref().map(|b| b.collections.clone());
@@ -251,6 +253,7 @@ fn commands(props: TrackListProps, at: Position, cx: Scope<TrackListEvent>) -> i
             },
         ))
 }
+#[cfg(not(target_os = "macos"))]
 const ITEM: &str = "rounded-(--radius) min-h-8 px-3 py-1.5 text-sm text-popover-foreground active:bg-muted focus:bg-accent";
 fn wrap_row_context_menu(
     row: impl IntoElement,
@@ -412,6 +415,7 @@ fn show_native_row_menu(props: TrackListProps, at: Position, cx: Scope<TrackList
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 const POPUP: &str =
     "rounded-(--radius-surface) border border-border bg-popover shadow-lg min-w-48 p-1";
 

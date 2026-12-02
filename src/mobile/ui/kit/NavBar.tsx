@@ -1,4 +1,4 @@
-import { computed, safeArea, Text, token, View, type AnimatedNode, type AnimatedValue } from "nsh";
+import { computed, safeArea, Text, token, View, type AnimatedNode, type AnimatedValue, type JSX } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import { focus } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
@@ -25,7 +25,7 @@ export function BackButton(p: { onPress: () => void }) {
 
 /** A centered title stays clear of the navigation and trailing actions. */
 export function NavBar(p: { scroll: AnimatedValue; title: string; titleOpacity?: AnimatedNode;
-  back?: () => void; action?: string; actionDisabled?: boolean; onAction?: () => void }) {
+  back?: () => void; action?: string; actionDisabled?: boolean; onAction?: () => void; trailing?: JSX.Element }) {
   return <View class="absolute inset-x-0 top-0 justify-end" style={{ height: navBarHeight(), pointerEvents: "box-none" }}>
     <ScrollBackplate scroll={p.scroll} height={navBarHeight()} />
     <View class="h-(--mobile-kit-navbar-height) flex-row items-center justify-between pr-(--mobile-content-edge)" style={{ pointerEvents: "box-none",
@@ -33,6 +33,7 @@ export function NavBar(p: { scroll: AnimatedValue; title: string; titleOpacity?:
       <View class="absolute inset-y-0 inset-x-14 justify-center pointer-events-none" style={{ opacity: p.titleOpacity }}><Text role="header" class="text-center text-base font-semibold text-foreground"
         style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>{p.title}</Text></View>
       <If when={!!p.back}><BackButton onPress={p.back!} /></If>
+      {p.trailing}
       <If when={!!p.action}><Pressable class={`h-11 min-w-11 items-end justify-center active:opacity-60 disabled:opacity-40 ${focus}`} disabled={p.actionDisabled} onPress={p.onAction}>
         <Text class="text-sm font-medium text-primary">{p.action}</Text></Pressable></If>
     </View></View>;

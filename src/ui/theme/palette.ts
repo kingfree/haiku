@@ -119,11 +119,6 @@ export function brandPalette(seed: string, dark: boolean, mobile = false): Recor
   const [backgroundL] = hexToOklch(s.background);
   const groupSurface = dark ? g(backgroundL + 0.045) : plain ? g(backgroundL - 0.035) : s.card;
   const chipSurface = dark || plain ? s.background : s.muted;
-  // Composite the primary wash over translucent white so the glass beneath still shows through.
-  const washAlpha = dark ? 0.24 : 0.14;
-  const pillAlpha = washAlpha + (1 - washAlpha) * (dark ? 0.10 : 0.85);
-  const tabPill = opaqueTint("#ffffff", primary, washAlpha / pillAlpha) + Math.round(255 * pillAlpha).toString(16);
-
   return {
     background: s.background, foreground: s.foreground,
     card: s.card, "card-foreground": s.foreground,
@@ -138,7 +133,9 @@ export function brandPalette(seed: string, dark: boolean, mobile = false): Recor
     "settings-switch-thumb": dark ? s.foreground : "#ffffff", "settings-sidebar-selected": s.settingsSelected,
     "progress-buffered": s.buffered, "progress-played": s.foreground,
     "mobile-group-surface": groupSurface, "mobile-search-surface": groupSurface, "mobile-chip-surface": chipSurface,
-    "mobile-tabbar-pill": tabPill,
+    "mobile-playlist-tag-surface": (dark ? groupSurface : s.background) + (dark ? "f0" : "ee"),
+    "mobile-glass-menu-selected": primary + (dark ? "2e" : "1c"),
+    "mobile-home-tab-tint": s.foreground + (dark ? "14" : "0f"),
     "mobile-switch-off": dark ? "#ffffff2e" : s.foreground + "1f",
     "mobile-detail-bar-surface": s.background + (dark ? "e6" : "eb"),
     "mobile-detail-back-surface": opaqueTint(s.background, dark ? "#ffffff" : s.foreground, dark ? 0.14 : 0.08),
@@ -188,23 +185,4 @@ export function coverAccent(ink: string, dark: boolean): Accent | null {
   return dark
     ? { primary: oklch(0.76, vivid * 0.78, h), soft: oklch(0.3, vivid * 0.3, h), onSoft: oklch(0.82, vivid * 0.7, h) }
     : { primary: oklch(0.58, vivid, h), soft: oklch(0.94, vivid * 0.2, h), onSoft: oklch(0.5, vivid, h) };
-}
-
-/** A playlist's cover hue bleeds out across the row like fading ink, dissolving into the page background. */
-export function playlistBandPalette(ink: string | null, background: string, dark: boolean, index: number) {
-  // For missing artwork the caller supplies a stable playlist seed in place of the display index.
-  const [, chroma, hue] = ink ? hexToOklch(ink) : [0, 0, index % 360];
-  const colored = chroma >= 0.03;
-  const vivid = colored ? Math.min(0.18, Math.max(0.09, chroma * 1.25)) : 0.012;
-  const wash = colored
-    ? oklch(dark ? 0.48 : 0.62, vivid, hue)
-    : oklch(dark ? (index % 2 ? 0.42 : 0.36) : (index % 2 ? 0.72 : 0.66), 0.01, hue);
-  const bandStart = opaqueTint(background, wash, colored ? (dark ? 0.44 : 0.34) : (dark ? 0.28 : 0.22));
-  const bandMid = opaqueTint(background, wash, colored ? (dark ? 0.16 : 0.12) : (dark ? 0.10 : 0.08));
-  const sleeveBg = colored
-    ? oklch(dark ? 0.84 : 0.46, Math.min(0.18, Math.max(0.10, chroma * 1.35)), hue)
-    : dark ? "#eceae6" : "#262320";
-  const sleeveInk = colored ? (dark ? oklch(0.20, chroma * 0.45, hue) : "#ffffff") : (dark ? "#181818" : "#ffffff");
-  const highlight = colored ? oklch(dark ? 0.78 : 0.48, vivid, hue) : undefined;
-  return { bandStart, bandMid, sleeveBg, sleeveInk, highlight };
 }

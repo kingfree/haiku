@@ -1,17 +1,17 @@
 //! Engine-owned local presentation. Async reads are cancelled by effect owners;
 //! request versions also reject late blocking completions.
-use crate::core::CoreBridge;
+use crate::{core::CoreBridge, mobile_poster::CoverEdges, player_theme::PlayerPalette};
 use base64::Engine;
 use haiku_library::service::Library;
 use haiku_lyrics::{Cursor, Lyrics};
 use haiku_model::Track;
-use haiku_palette::{CoverTheme, RequestVersion};
+use haiku_palette::RequestVersion;
 use nsh_core::prelude::*;
 use std::{cell::RefCell, collections::VecDeque, io::Read, rc::Rc, sync::Arc};
 
 #[derive(Clone)]
 struct Cover {
-    theme: CoverTheme,
+    theme: PlayerPalette,
     uri: String,
     path: String,
 }
@@ -19,7 +19,7 @@ struct Cover {
 struct TrackCover {
     identity: String,
     key: String,
-    theme: CoverTheme,
+    theme: PlayerPalette,
 }
 
 pub(crate) struct Presentation {
@@ -27,6 +27,7 @@ pub(crate) struct Presentation {
     pub bridge: Rc<CoreBridge>,
     pub track: Signal<Option<Track>>,
     pub artwork: Signal<String>,
+    pub edges: Signal<Option<Arc<CoverEdges>>>,
     pub artwork_path: Signal<Option<String>>,
     pub lyrics: Signal<Arc<Lyrics>>,
     /// The lyric service is resolving the current track.
@@ -35,7 +36,7 @@ pub(crate) struct Presentation {
     pub lyrics_ai_state: Signal<Option<haiku_lyrics::service::AiLyricsState>>,
     pub line: Signal<Option<usize>>,
     pub open: Signal<bool>,
-    cover_theme: RefCell<Option<CoverTheme>>,
+    cover_theme: RefCell<Option<PlayerPalette>>,
     cache: RefCell<VecDeque<(String, Cover)>>,
     /// Best cover known per track identity, so a switch to a prewarmed track resolves
     /// synchronously instead of waiting on a key that needs a plugin call to compute.
@@ -47,22 +48,6 @@ pub(crate) struct Presentation {
 }
 pub(crate) fn get() -> Option<Rc<Presentation>> {
     global::<Option<Rc<Presentation>>>().get()
-}
-/// Artwork blur in logical points; zero displays the original cover.
-#[derive(Clone, Copy, Debug, PartialEq, Props)]
-pub struct NowPlayingArtworkProps {
-    /// Radius applied to the decoded image.
-    #[prop(default)]
-    pub blur: Prop<f32>,
-}
-/// Resolved player artwork, including library files and source-provided replacements.
-#[component]
-pub fn NowPlayingArtwork(props: NowPlayingArtworkProps) -> impl IntoElement {
-    let artwork = get().expect("Core.open before NowPlayingArtwork").artwork;
-    view().absolute().inset_0().child(when(
-        move || !artwork.with(String::is_empty),
-        move || image(move || artwork.get()).size_full().object_fit(nsh_core::ResizeMode::Cover).blur_radius(px(props.blur.get())),
-    ))
 }
 pub(crate) fn apply_cover_into(tokens: &mut nsh_core::element::Tokens) {
     if let Some(p) = get() {
@@ -79,7 +64,6 @@ fn cover_key(path: &str) -> String {
     )
 }
 fn load_cover(path: String) -> Option<Cover> {
-    let theme = haiku_palette::extract_cover_theme_file(&path).ok()?;
     let mut bytes = Vec::new();
     std::fs::File::open(&path)
         .ok()?
@@ -89,6 +73,10 @@ fn load_cover(path: String) -> Option<Cover> {
     if bytes.len() > 16 * 1024 * 1024 {
         return None;
     }
+    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?;
+    let pixels = haiku_palette::decode_cover(reader).ok()?;
+    let theme = haiku_palette::extract_cover_theme_rgba(pixels.width(), pixels.height(), &pixels).ok()?;
+    let (edges, surfaces) = CoverEdges::sample(&pixels, &theme);
     let mime = if bytes.starts_with(b"\x89PNG") {
         "image/png"
     } else if bytes.starts_with(b"GIF8") {
@@ -101,7 +89,7 @@ fn load_cover(path: String) -> Option<Cover> {
     // Native local media is app-owned. The image service receives bytes, never an
     // ungranted file URL; the same bounded cache prewarms artwork and palette.
     Some(Cover {
-        theme,
+        theme: PlayerPalette { cover: theme, edges: surfaces, textures: Arc::new(edges) },
         path,
         uri: format!(
             "data:{mime};base64,{}",
@@ -117,6 +105,7 @@ pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
             bridge,
             track: signal(None),
             artwork: signal(String::new()),
+            edges: signal(None),
             artwork_path: signal(None),
             lyrics: signal(Arc::new(Lyrics::default())),
             lyrics_loading: signal(false),
@@ -401,6 +390,7 @@ impl Presentation {
         self.remember(key.clone(), cover.clone());
         let theme = self.associate(identity, key, &cover.theme);
         self.artwork.set(cover.uri);
+        self.edges.set(Some(theme.textures.clone()));
         self.artwork_path.set(Some(cover.path));
         // Same palette (e.g. the larger rendition of the same track): swap only the image.
         if self.cover_theme.borrow().as_ref() == Some(&theme) {
@@ -411,6 +401,7 @@ impl Presentation {
     }
     fn clear_cover(&self) {
         self.artwork.set(String::new());
+        self.edges.set(None);
         self.artwork_path.set(None);
         if self.cover_theme.borrow_mut().take().is_some() {
             crate::player_theme::apply(None);
@@ -433,7 +424,7 @@ impl Presentation {
     }
     /// Points the track at its best cover (the later, larger one replaces the direct one)
     /// and returns the track's locked palette: the first one recorded for it wins.
-    fn associate(&self, identity: &str, key: String, theme: &CoverTheme) -> CoverTheme {
+    fn associate(&self, identity: &str, key: String, theme: &PlayerPalette) -> PlayerPalette {
         let mut tracks = self.by_track.borrow_mut();
         let theme = match tracks.iter().position(|t| t.identity == identity) {
             Some(i) => tracks.remove(i).unwrap().theme,

@@ -60,6 +60,12 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
     let preview = signal(None::<f64>);
     let focused = signal(false);
     let valid = move || props.duration.get().is_finite() && props.duration.get() > 0.;
+    let played = move || percentage(if valid() {
+        (preview.get().unwrap_or(props.position.get()) / props.duration.get()).clamp(0., 1.) as f32
+    } else {
+        0.
+    });
+    let thumb = || theme().tokens().number("mobile-seek-thumb").unwrap();
     let muted = move || {
         if props.mobile.get() {
             theme().color("mobile-player-secondary").unwrap()
@@ -178,7 +184,7 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                         })
                         .child(
                             view()
-                                .h(px(4.))
+                                .h(move || px(if props.mobile.get() { theme().tokens().number("mobile-seek-rail").unwrap() } else { 4. }))
                                 .rounded_full()
                                 .overflow_hidden()
                                 .bg(move || {
@@ -222,16 +228,7 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                                         .top_0()
                                         .bottom_0()
                                         .left_0()
-                                        .w(move || {
-                                            percentage(if valid() {
-                                                (preview.get().unwrap_or(props.position.get())
-                                                    / props.duration.get())
-                                                .clamp(0., 1.)
-                                                    as f32
-                                            } else {
-                                                0.
-                                            })
-                                        })
+                                        .w(played)
                                         .bg(move || {
                                             theme()
                                                 .color(if props.mobile.get() {
@@ -246,7 +243,13 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                                                 .unwrap_or(theme().primary)
                                         }),
                                 ),
-                        ),
+                        )
+                        .child(when(move || props.mobile.get(), move || {
+                            view().absolute().top_0().bottom_0().left(played).justify_center()
+                                .pointer_events(PointerEvents::None)
+                                .child(view().size(move || px(thumb())).ml(move || px(-thumb() / 2.))
+                                    .rounded_full().bg(move || theme().color("mobile-player-ink").unwrap()))
+                        })),
                 )
                 .child(when(
                     move || props.inline_times.get(),

@@ -1,4 +1,4 @@
-import { cleanup, createAnimatedValue, effect, reduceMotion, signal, untracked, View, type AnimatedValue } from "nsh";
+import { cleanup, createAnimatedValue, effect, reduceMotion, signal, untracked, View, type AnimatedNode, type AnimatedValue } from "nsh";
 
 /** The list keeps exactly this much room below the pinned bar during a refresh. */
 export const refreshIndicator = { height: 56 };
@@ -28,7 +28,7 @@ const bars = [
 ];
 
 /** A clipped overlay follows the list's native overscroll, without participating in layout or hit testing. */
-export function RefreshIndicator(p: { pull: AnimatedValue; top: number; refreshing: boolean }) {
+export function RefreshIndicator(p: { pull: AnimatedValue; top: number; translateY?: AnimatedNode; refreshing: boolean }) {
   const height = refreshIndicator.height;
   const progress = p.pull.interpolate({ inputRange: [0, height], outputRange: [0, 1], extrapolate: "clamp" });
   const offset = progress.sub(1).mul(height / 2);
@@ -61,7 +61,7 @@ export function RefreshIndicator(p: { pull: AnimatedValue; top: number; refreshi
     for (const line of lines) void line.beat.stop();
   });
 
-  return <View class="absolute inset-x-0 overflow-hidden pointer-events-none" style={{ top: p.top, height }}
+  return <View class="absolute inset-x-0 overflow-hidden pointer-events-none" style={{ top: p.top, height, transform: p.translateY ? [{ translateY: p.translateY }] : undefined }}
     accessible={p.refreshing} accessibilityElementsHidden={!p.refreshing} role={p.refreshing ? "progressbar" : undefined}
     accessibilityLabel={p.refreshing ? "正在刷新" : undefined}>
     <View class="h-full flex-row items-center justify-center gap-[3px]" style={{

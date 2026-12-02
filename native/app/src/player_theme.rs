@@ -1,6 +1,17 @@
 //! Runtime cover colors are data; widgets consume only the semantic roles below.
+use crate::mobile_poster::CoverEdges;
 use haiku_palette::{CoverTheme, RgbaColor};
+use std::sync::Arc;
 use nsh_core::{Hsla, Rgba, prelude::*};
+
+/// Everything the player derives from one cover. The edge textures settle on exactly the
+/// `edges` colours, so they are locked to a track together with the theme.
+#[derive(Clone, PartialEq)]
+pub(crate) struct PlayerPalette {
+    pub cover: CoverTheme,
+    pub edges: [RgbaColor; 2],
+    pub textures: Arc<CoverEdges>,
+}
 
 fn adaptive(c: RgbaColor) -> AdaptiveColor {
     AdaptiveColor::from(Hsla::from(Rgba {
@@ -11,22 +22,22 @@ fn adaptive(c: RgbaColor) -> AdaptiveColor {
     }))
 }
 
-pub(crate) fn apply_into(tokens: &mut nsh_core::element::Tokens, cover: Option<&CoverTheme>) {
+pub(crate) fn apply_into(tokens: &mut nsh_core::element::Tokens, cover: Option<&PlayerPalette>) {
     let fallback;
     let theme = match cover {
-        Some(theme) => theme,
+        Some(palette) => &palette.cover,
         None => {
             fallback = haiku_palette::cover_theme_from_rgb(20, 22, 25);
             &fallback
         }
     };
-    // The mobile transport keeps white type even when the desktop palette chooses a light cover.
-    let mobile_shade = |c: RgbaColor| {
-        let channel = |v: u8| if theme.is_light { (f32::from(v) * 0.32).round() as u8 } else { v };
-        adaptive(RgbaColor::new(channel(c.r), channel(c.g), channel(c.b), 255))
-    };
-    tokens.set_color("mobile-player-shade-top", mobile_shade(theme.shade_top));
-    tokens.set_color("mobile-player-shade-bottom", mobile_shade(theme.shade_bottom));
+    let [top, bottom] = cover.map_or([theme.background; 2], |palette| palette.edges);
+    tokens.set_color("mobile-player-shade-top", adaptive(top));
+    tokens.set_color("mobile-player-shade-bottom", adaptive(bottom));
+    tokens.set_color("mobile-player-ink", adaptive(theme.foreground));
+    tokens.set_color("mobile-player-secondary", adaptive(theme.muted));
+    tokens.set_color("mobile-player-inactive", adaptive(theme.muted));
+    tokens.set_color("mobile-player-weak", adaptive(theme.lyric_inactive));
     tokens.set_color("now-playing-background", adaptive(theme.background));
     tokens.set_color("now-playing-shade-top", adaptive(theme.shade_top));
     tokens.set_color("now-playing-shade-bottom", adaptive(theme.shade_bottom));
@@ -53,7 +64,7 @@ pub(crate) fn set_base(tokens: nsh_core::element::Tokens) {
     BASE.with(|base| *base.borrow_mut() = Some(tokens));
 }
 
-pub(crate) fn apply(cover: Option<&CoverTheme>) {
+pub(crate) fn apply(cover: Option<&PlayerPalette>) {
     untracked(|| {
         let mut tokens = BASE
             .with(|base| base.borrow().clone())

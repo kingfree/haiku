@@ -12,11 +12,18 @@ export function DiscoverEntries(props: {
   entries: HomeEntry[]; fallbackCover?: string; busy: boolean;
   open: (entry: HomeEntry) => void; play: (entry: HomeEntry) => void;
 }) {
-  const cards = computed(() => props.entries.filter(playableEntryType));
-  const shortcuts = computed(() => props.entries.filter(entry => !playableEntryType(entry)));
+  const runs = computed(() => {
+    const groups: { cards: boolean; entries: HomeEntry[] }[] = [];
+    for (const entry of props.entries) {
+      const cards = !!playableEntryType(entry), last = groups.at(-1);
+      if (last?.cards === cards) last.entries.push(entry);
+      else groups.push({ cards, entries: [entry] });
+    }
+    return groups;
+  });
   return <View class="gap-(--mobile-label-gap)">
-    <If when={cards().length > 0}>
-      <List horizontal scrollbar={false} each={cards()} keyExtractor={entryKey}
+    <Each of={runs()}>{run => <View><If when={run().cards}>
+      <List horizontal scrollbar={false} each={run().entries} keyExtractor={entryKey}
         class="h-(--mobile-hero-height) shrink-0" estimatedItemSize={token("mobile-hero-width")}
         contentClass="px-(--mobile-page-inset) gap-(--mobile-card-gap)">
         {entry => <View class="relative w-(--mobile-hero-width) h-(--mobile-hero-height) rounded-(--mobile-hero-radius) overflow-hidden">
@@ -42,8 +49,8 @@ export function DiscoverEntries(props: {
         </View>}
       </List>
     </If>
-    <If when={shortcuts().length > 0}>
-      <List horizontal scrollbar={false} each={shortcuts()} keyExtractor={entryKey}
+    <If when={!run().cards}>
+      <List horizontal scrollbar={false} each={run().entries} keyExtractor={entryKey}
         class="h-(--mobile-touch-target) shrink-0" contentClass="px-(--mobile-page-inset) gap-(--mobile-shortcut-gap)">
         {entry => <Button accessibilityLabel={entry().title} onPress={() => props.open(entry())}
           class={`h-(--mobile-touch-target) min-w-(--mobile-touch-target) justify-center active:opacity-60 ${focus}`}>
@@ -52,6 +59,6 @@ export function DiscoverEntries(props: {
           </View>
         </Button>}
       </List>
-    </If>
+    </If></View>}</Each>
   </View>;
 }

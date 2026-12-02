@@ -32,15 +32,17 @@ export function backupSettings(props: { core: Core; fixturePath?: string; initia
   effect(() => {
     if (props.initialDialog === "import") void run(inspect);
   });
-  const contents = () => {
-    const includes = preview()?.meta.includes ?? [];
+  const included = () => {
+    const paths = preview()?.meta.includes ?? [];
     return [
-      ["设置", "haiku_state/settings.json"], ["喜欢", "haiku_state/likes.json"],
-      ["歌单与喜欢", "haiku_state/playlists.loro"], ["来源", "haiku_state/sources.json"],
-      ["插件包", "plugin_packages/"], ["插件实例及登录凭据", "plugin_sources/"],
-      ["GitHub PAT", "secrets.json"],
-    ].filter(([, path]) => includes.some(entry => entry.startsWith(path))).map(([name]) => name).join(" · ");
+      ["设置", "haiku_state/settings.json", "app"], ["喜欢", "haiku_state/likes.json", "library"],
+      ["歌单与喜欢", "haiku_state/playlists.loro", "library"], ["来源", "haiku_state/sources.json", "app"],
+      ["插件包", "plugin_packages/", "app"], ["插件实例及登录凭据", "plugin_sources/", "app"],
+      ["GitHub PAT", "secrets.json", "app"],
+    ].filter(([, path]) => paths.some(entry => entry.startsWith(path)));
   };
+  const contents = (group?: "app" | "library") => included()
+    .filter(([, , category]) => !group || category === group).map(([name]) => name).join(group ? "、" : " · ");
   async function save(path: string) {
     await props.core.backup.export(path, { includeGithubToken: includeToken() });
     exported.set(path); exporting.set(false);

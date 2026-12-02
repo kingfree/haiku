@@ -1,28 +1,11 @@
-import { cleanup, computed, createAnimatedValue, effect, Image, reduceMotion, safeArea, signal, Text, View } from "nsh";
+import { cleanup, computed, createAnimatedValue, effect, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
-import appIcon from "../../../assets/icon/ios.png";
-import { ImportPluginSheet } from "./settings/Plugins";
-import { isSignedInSource } from "../../state/plugins";
-import { aboutInfo } from "../../state/diagnostics";
+import appIcon from "../../../assets/app-icons/vinyl-thumb@2x.png";
 import { syncSettings } from "../../state/syncSettings";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { modes } from "../../ui/theme";
-import { Group, GroupScroll, Row, ScrollBackplate } from "../ui/kit";
-import type { SettingsContext, SettingsPage } from "./settings/context";
-
-const singleLine = { numberOfLines: 1, textOverflow: "ellipsis" } as const;
-
-function Identity(p: { name: string; avatar?: string | typeof appIcon; status: string; compact?: boolean }) {
-  return <>
-    <View class={`${p.compact ? "size-9" : "size-16"} shrink-0 rounded-full overflow-hidden items-center justify-center`}>
-      <If when={!!p.avatar} else={<Icon name="user" />}><Image src={p.avatar!} class="size-full" style={{ objectFit: "cover" }} /></If>
-    </View>
-    <View class={`flex-1 min-w-0 ${p.compact ? "gap-px" : "gap-1"}`}>
-      <Text class="font-semibold text-foreground" style={{ ...singleLine, fontSize: p.compact ? 15 : 20 }}>{p.name}</Text>
-      <Text class="text-muted-foreground" style={{ ...singleLine, fontSize: p.compact ? 11 : 13 }}>{p.status}</Text>
-    </View>
-  </>;
-}
+import { NavBar, navBarHeight, Group, GroupScroll, Row, Tile } from "../ui/kit";
+import type { SettingsContext } from "./settings/context";
 
 function timeAgo(minutes: number) {
   if (minutes < 1) return "刚刚";
@@ -31,20 +14,9 @@ function timeAgo(minutes: number) {
   return `${Math.floor(minutes / 1440)} 天前`;
 }
 
-/** Shows the same account and sync status in the scrolling header and pinned bar. */
+/** Account and category summaries follow their respective Core mirrors. */
 export function MePage(p: SettingsContext) {
-  const scroll = createAnimatedValue(0), importing = signal(false);
-  const expandedOpacity = scroll.interpolate({ inputRange: [0, 48], outputRange: [1, 0], extrapolate: "clamp" });
-  const expandedScale = expandedOpacity.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] });
-  const compactOpacity = scroll.interpolate({ inputRange: [40, 80], outputRange: [0, 1], extrapolate: "clamp" });
-  const compactOffset = compactOpacity.interpolate({ inputRange: [0, 1], outputRange: [8, 0] });
-  const sync = syncSettings(p), version = aboutInfo().version;
-  const visiblePlugins = computed(() => {
-    const { packages, sources } = p.plugins.value();
-    const loginProviders = new Set(packages.filter(pkg => pkg.authMethods.length).map(pkg => pkg.id));
-    const signedIn = new Set(sources.filter(s => isSignedInSource(s, loginProviders.has(s.pluginId))).map(s => s.pluginId));
-    return packages.filter(pkg => pkg.kind !== "scraper" && signedIn.has(pkg.id));
-  });
+  const sync = syncSettings(p), scroll = createAnimatedValue(0);
   const snapshot = () => p.settings.value()!;
   const username = () => sync.value()?.username;
   const name = () => sync.connected() ? username() || "GitHub 账户" : "Haiku";
@@ -68,51 +40,28 @@ export function MePage(p: SettingsContext) {
     return `已同步 · ${timeAgo(Math.floor((now() - lastSynced()) / 60_000))}`;
   });
   const openSync = () => p.open("sync", "同步与备份");
-  function link(page: SettingsPage, icon: IconName, title: string, value: string, first = false) {
-    return <Row icon={icon} title={title} value={value} first={first} onPress={() => p.open(page, title)} />;
-  }
-  return <View class="flex-1 bg-background"><GroupScroll scroll={scroll} top={safeArea().top + 24} bottom={p.bottom}>
-      <Button class="mx-1 h-16 flex-row items-center gap-4 active:opacity-60" accessibilityLabel={`${name()}，${status()}，同步与备份`} onPress={openSync}
-        style={{ opacity: expandedOpacity, transformOrigin: "left center", transform: reduceMotion() ? undefined : [{ scale: expandedScale }] }}>
-        <Identity name={name()} avatar={avatar()} status={status()} />
-        <Icon name="right" class="size-4 opacity-60" color="muted-foreground" />
-      </Button>
-    <Group title="插件" action={<Button class="min-w-11 items-end active:opacity-60" hitSlop={{ top: 15, bottom: 15 }}
-      onPress={() => p.open("plugins", "来源与插件")}><Text class="text-xs text-primary">管理</Text></Button>}>
-      <View class="p-3 flex-row flex-wrap items-center gap-2">
-        <Each of={visiblePlugins()} key={pkg => pkg.id}>{pkg =>
-          <Button class={`size-8 rounded-full items-center justify-center bg-mobile-chip-surface active:opacity-60 ${pkg().enabled ? "" : "opacity-40"}`}
-            hitSlop={6} accessibilityLabel={pkg().name} onPress={() => p.open("plugin", pkg().name, pkg().id)}>
-            <View class="size-6 items-center justify-center">
-              <If when={!!pkg().logo} else={<Icon name="plug" small />}><Image src={pkg().logo!} class="size-full rounded-full" style={{ objectFit: "cover" }} /></If>
-            </View>
-          </Button>}</Each>
-        <If when={!p.plugins.value().packages.length}><Text class="flex-1 text-muted-foreground" style={{ fontSize: 13 }}>还没有插件</Text>
-          <Button class="min-w-11 h-11 justify-center items-end active:opacity-60" onPress={() => importing.set(true)}>
-            <Text class="text-sm text-primary">导入</Text></Button></If>
-        <If when={!!p.plugins.value().packages.length && !visiblePlugins().length}>
-          <Text class="flex-1 text-muted-foreground" style={{ fontSize: 13 }}>暂无已登录插件</Text>
-        </If>
+  const packages = () => p.plugins.value().packages;
+  return <View class="flex-1 bg-background"><GroupScroll scroll={scroll} top={navBarHeight() + token("mobile-settings-head")} bottom={p.bottom}>
+    <Button class="mx-1.5 flex-row items-center gap-3.5 active:opacity-60" accessibilityLabel={name() + "，" + status()} onPress={openSync}>
+      <View class="size-(--mobile-identity-size) items-center justify-center">
+        <If when={!!avatar()} else={<Icon name="user" />}><Image src={avatar()!} class={sync.connected() ? "size-full rounded-full" : "size-full"} /></If>
       </View>
-    </Group>
-    <Group title="设置">
-      {link("appearance", "palette", "外观", modes.find(m => m.id === p.appearance.mode())!.label, true)}
-      {link("playback", "play", "播放", snapshot().audioEffects.enabled ? "均衡器已开启" : "均衡器已关闭")}
-      {link("lyrics", "captions", "歌词", snapshot().lyricsAutoSearch ? "自动查找" : "手动查找")}
-      {link("download", "download", "下载", `${snapshot().downloadConcurrency} 个并发任务`)}
-      {link("storage", "folder", "存储", `${snapshot().mediaCacheMaxBytes / 1024 ** 3} GiB`)}
-      {link("sync", "sync", "同步与备份", sync.status().title)}
-    </Group><Group title="其他">
-      {link("diagnostics", "code", "诊断", snapshot().developerMode ? "开发者模式" : "", true)}
-      {link("about", "music", "关于", version)}
-    </Group></GroupScroll>
-    <View class="absolute inset-x-0 top-0 justify-end pb-2" style={{ height: safeArea().top + 60, pointerEvents: "box-none" }}>
-      <ScrollBackplate scroll={scroll} height={safeArea().top + 60} fadeRange={[24, 64]} />
-      <Button class="h-11 px-5 flex-row items-center gap-3 active:opacity-60" accessibilityLabel={`${name()}，${status()}，同步与备份`} onPress={openSync}
-        style={{ opacity: compactOpacity, transform: reduceMotion() ? undefined : [{ translateY: compactOffset }] }}>
-        <Identity compact name={name()} avatar={avatar()} status={status()} />
-      </Button>
-    </View>
-    <ImportPluginSheet state={p.plugins} open={importing()} close={() => importing.set(false)} />
-  </View>;
+      <View class="flex-1 gap-1"><Text class="text-2xl font-semibold text-foreground">{name()}</Text>
+        <Text class="text-xs text-muted-foreground">{status()}</Text></View><Icon name="right" small color="muted-foreground" />
+    </Button>
+    <Group bare title="设置"><View class="gap-2"><View class="flex-row gap-2">
+      <Tile icon="palette" title="外观" value={modes.find(m => m.id === p.appearance.mode())!.label} onPress={() => p.open("appearance", "外观")} />
+      <Tile icon="play" title="播放" value={snapshot().audioEffects.enabled ? "均衡器已开启" : "均衡器已关闭"} onPress={() => p.open("playback", "播放")} />
+    </View><View class="flex-row gap-2">
+      <Tile icon="captions" title="歌词" value={snapshot().lyricsAutoSearch ? "自动查找" : "手动查找"} onPress={() => p.open("lyrics", "歌词")} />
+      <Tile icon="download" title="下载" value={snapshot().downloadConcurrency + " 个并发任务"} onPress={() => p.open("download", "下载")} />
+    </View></View></Group>
+    <Group title="资料与来源">
+      <Row first icon="plug" title="来源与插件" value={packages().length ? packages().length + " 个插件" : "还没有插件"} onPress={() => p.open("plugins", "来源与插件")} />
+      <Row icon="folder" title="存储" value="媒体缓存" onPress={() => p.open("storage", "存储")} />
+      <Row icon="sync" title="同步与备份" value={status()} onPress={openSync} />
+    </Group><Group title="应用">
+      <Row first icon="code" title="诊断" onPress={() => p.open("diagnostics", "诊断")} />
+      <Row icon="music" title="关于" value="Haiku" onPress={() => p.open("about", "关于")} />
+    </Group></GroupScroll><NavBar title="我的" scroll={scroll} back={p.back} /></View>;
 }

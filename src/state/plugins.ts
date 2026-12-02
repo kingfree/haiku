@@ -50,6 +50,27 @@ export function isSignedInSource(source: SourceRecord, supportsLogin: boolean) {
 export interface PluginSnapshot {
   packages: PluginDescriptor[]; sources: SourceRecord[]; errors: Record<string, unknown>;
 }
+/** Classifies installed packages by their enabled, usable library connections. */
+export function pluginConnectionGroups(snapshot: PluginSnapshot) {
+  const connections = new Map<string, SourceRecord[]>();
+  for (const source of snapshot.sources) {
+    if (!source.enabled) continue;
+    const group = connections.get(source.pluginId);
+    if (group) group.push(source); else connections.set(source.pluginId, [source]);
+  }
+  const groups = ["已连接", "待连接", "已停用"].map(title => ({
+    title, items: [] as { pkg: PluginDescriptor; note: string }[],
+  }));
+  for (const pkg of snapshot.packages) {
+    const usable = (connections.get(pkg.id) ?? []).filter(s => isSignedInSource(s, !!pkg.authMethods.length)
+      || (!pkg.connection && !pkg.authMethods.length && !s.needsLogin));
+    const group = !pkg.enabled ? groups[2] : usable.length ? groups[0] : groups[1];
+    const note = pkg.enabled && usable.length ? usable.map(s => s.displayName || s.user?.name || s.sourceId).join("、")
+      : "v" + pkg.version + " · " + group.title;
+    group.items.push({ pkg, note });
+  }
+  return groups;
+}
 /** The signals mirror Rust commits; drafts and selection belong to the current surface. */
 export function createPlugins() {
   const value = signal<PluginSnapshot>({ packages: [], sources: [], errors: {} });
@@ -73,3 +94,10 @@ export function createPlugins() {
   return { value, error, busy, core, run };
 }
 export type PluginsState = ReturnType<typeof createPlugins>;
+
+/** Display metadata for a stored track or entity, including sources that went offline. */
+export function sourceIdentity(snapshot: PluginSnapshot, id: string) {
+  const source = snapshot.sources.find(s => s.sourceId === id);
+  const pkg = snapshot.packages.find(p => p.id === source?.pluginId);
+  return { title: source?.displayName || pkg?.name || id, logo: pkg?.logo };
+}

@@ -1,5 +1,5 @@
-import { computed, createAnimatedValue, effect, Image, List, signal, Text, token, View, type InputRef, type ListRef } from "nsh";
-import { Button as Pressable } from "nsh/base";
+import { homeContentInset, type HomeScroll } from "../ui/homeScroll";
+import { computed, effect, List, signal, Text, token, View, type ListRef } from "nsh";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../../state/plugins";
 import { createPluginPlaylists, filterPlaylists, playlistCounts, type PlaylistScope, type PluginPlaylistItem } from "../../state/pluginPlaylists";
@@ -8,97 +8,73 @@ import { errorMessage, toast } from "../../state/toasts";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { MobileRoute } from "../tabs";
-import { Button, createPullRefresh, RefreshIndicator, refreshIndicator } from "../ui/kit";
-import { SearchField, SearchTopBar, searchBarHeight } from "../ui/SearchTopBar";
-import { SourcePicker } from "../ui/SourcePicker";
-import { PlaylistBandRow, PlaylistBandSkeleton } from "../ui/PlaylistBandRow";
+import { GlassPopover } from "../ui/GlassPopover";
+import { Button, Choice, createPullRefresh, ListMessage, RefreshIndicator, refreshIndicator } from "../ui/kit";
+import { PlaylistSleeve } from "../ui/PlaylistSleeve";
+import { TrackRowSkeleton } from "../ui/TrackRow";
 
-const scopes = [{ id: "all", label: "全部" }, { id: "owned", label: "自建" }, { id: "saved", label: "收藏" }] as const;
-const message = "items-center mx-(--mobile-page-inset) mt-(--mobile-result-message-top) gap-2";
-const oneLine = { numberOfLines: 1, textOverflow: "ellipsis" } as const;
+const scopeTitles: Record<PlaylistScope, string> = { all: "全部", owned: "自建", saved: "收藏" };
 
-/** The selected source is fetched once. The keyword and ownership scope only filter its local list. */
-export function PlaylistsPage(props: {
-  core: Core; snapshot: PluginSnapshot; active: boolean; bottomInset: number; open: (route: MobileRoute) => void;
+/** Browse the active home source, including its offline playlist mirrors. */
+export function PlaylistsPage(p: {
+  scroll: HomeScroll; core: Core; snapshot: PluginSnapshot; sourceId: string; active: boolean; bottomInset: number; open: (route: MobileRoute) => void;
 }) {
-  const playlists = createPluginPlaylists(props), source = playlists.source;
-  const keyword = signal(""), scope = signal<PlaylistScope>("all"), playing = signal(false);
-  const counts = computed(() => playlistCounts(playlists.items()));
-  const visible = computed(() => filterPlaylists(playlists.items(), keyword(), scope()));
-  const filtered = () => !!keyword().trim() || scope() !== "all";
-  const refreshKey = () => props.active && source()?.hasRemote && !playlists.authRequired() ? source()?.id : undefined;
-  const refresh = createPullRefresh(refreshKey, () => playlists.loading() || playlists.refreshing(), playlists.refresh);
-  const scroll = createAnimatedValue(0);
-  let list: ListRef | undefined, input: InputRef | undefined;
-  const toTop = () => list?.scrollToOffset({ offset: 0, animated: false });
-  effect(() => { playlists.sourceId(); scope.set("all"); toTop(); });
-  effect(() => { if (!counts().hasOwnershipSplit) scope.set("all"); });
-  effect(() => { if (!props.active) input?.blur(); });
-
+  const data = createPluginPlaylists(p), scope = signal<PlaylistScope>("all"), filterOpen = signal(false), busy = signal(false);
+  const counts = computed(() => playlistCounts(data.items()));
+  const items = computed(() => filterPlaylists(data.items(), "", scope()));
+  const filterOptions = computed(() => [
+    { value: "all" as PlaylistScope, title: "全部歌单", count: counts().total },
+    { value: "owned" as PlaylistScope, title: "自建歌单", count: counts().ownedCount },
+    { value: "saved" as PlaylistScope, title: "收藏歌单", count: counts().savedCount },
+  ]);
+  const summary = () => scope() === "all" ? `共 ${items().length} 个歌单` : `${scopeTitles[scope()]} · ${items().length} 个歌单`;
+  const refreshKey = () => p.active && data.source()?.hasRemote && !data.authRequired() ? p.sourceId : undefined;
+  const refresh = createPullRefresh(refreshKey, () => data.loading() || data.refreshing(), data.refresh);
+  let list: ListRef | undefined;
+  effect(() => { p.sourceId; scope.set("all"); filterOpen.set(false); });
+  effect(() => { if (!counts().hasOwnershipSplit && scope() !== "all") scope.set("all"); });
+  effect(() => { scope(); p.sourceId; list?.scrollToOffset({ offset: 0, animated: false }); });
   async function play(item: PluginPlaylistItem) {
-    if (playing()) return;
-    playing.set(true);
+    busy.set(true);
     try {
-      await playHomeEntry(props.core, { title: item.title, cover: item.cover, to: { reference: { source: item.sourceId, kind: "playlist", id: item.id } } });
+      if (item.localOnlyId) await p.core.player.play(p.core.collections.tracks(item.localOnlyId) as unknown[], 0);
+      else await playHomeEntry(p.core, { title: item.title, to: { reference: { source: item.sourceId, kind: "playlist", id: item.id } } });
     } catch (e) { toast.show({ title: "播放失败", description: errorMessage(e), tone: "error" }); }
-    finally { playing.set(false); }
+    finally { busy.set(false); }
   }
-
-  return <View class="flex-1 bg-background">
-    <List class="flex-1" ref={node => { list = node; }} scrollValue={scroll} keyboardDismissMode="on-drag"
-      each={visible()} keyExtractor={item => item.key} estimatedItemSize={token("mobile-playlist-row-height") + token("mobile-playlist-row-gap")}
-      contentStyle={{ paddingBottom: props.bottomInset }} refreshIndicator={refreshKey() ? refreshIndicator : undefined}
-      refreshing={refresh.refreshing()} pullValue={refresh.pull} onRefresh={refresh.onRefresh()}
-      header={<View>
-        <View class="shrink-0" style={{ height: searchBarHeight() }} />
-        <If when={!!source()} else={<View class={message}>
-          <View class="opacity-50"><Icon name="playlist" class="size-7" color="muted-foreground" /></View>
-          <Text class="text-sm text-muted-foreground">还没有支持歌单的来源</Text>
-          <Text class="text-xs text-muted-foreground opacity-60">前往「我的」添加或启用插件</Text>
-        </View>}>
-          <View class="pt-1 pb-3 px-(--mobile-page-inset)">
-            <View class="flex-row items-baseline gap-2">
-              <Text role="header" class="flex-1 min-w-0 text-lg font-semibold text-foreground" style={oneLine}>{source()!.title}</Text>
-              <If when={counts().total > 0 || (!playlists.loading() && !playlists.authRequired() && !playlists.error())}>
-                <Text class="shrink-0 font-mono text-muted-foreground" style={{ fontSize: token("mobile-feed-artist-size"), fontVariant: ["tabular-nums"] }}>
-                  {filtered() ? `${visible().length} / ${counts().total} 张` : `${counts().total} 张`}
-                </Text>
-              </If>
-            </View>
-            <If when={counts().hasOwnershipSplit}><View role="tablist" class="mt-2 flex-row gap-5">
-              <Each of={scopes}>{option => <Pressable role="tab" selected={scope() === option().id} accessibilityLabel={option().label}
-                class={`h-(--mobile-shortcut-height) items-center justify-center active:opacity-60 ${focus}`} hitSlop={7}
-                onPress={() => { scope.set(option().id); toTop(); }}>
-                <Text class={scope() === option().id ? "font-semibold text-foreground" : "text-muted-foreground"} style={{ fontSize: token("mobile-body-size") }}>{option().label}</Text>
-                <If when={scope() === option().id}><View class="absolute bottom-0 w-(--mobile-search-indicator-width) h-[2.5px] rounded-full bg-primary" /></If>
-              </Pressable>}</Each>
-            </View></If>
-          </View>
-          <If when={playlists.authRequired()}><View class="mx-(--mobile-page-inset) mb-3 items-center gap-3 p-5 rounded-(--mobile-group-radius) bg-mobile-group-surface">
-            <If when={!!source()!.logo} else={<Icon name="plug" class="size-10" color="muted-foreground" />}><Image src={source()!.logo!} class="size-10 rounded-lg" style={{ objectFit: "cover" }} /></If>
-            <Text class="text-sm text-foreground">{`登录后查看「${source()!.title}」的歌单`}</Text>
-            <Button title="去登录" variant="primary" onPress={() => props.open({ kind: "setting", page: "plugin", title: source()!.title, id: source()!.pluginId })} />
-          </View></If>
-          <If when={playlists.loading() && !counts().total}><PlaylistBandSkeleton /></If>
-          <If when={!counts().total && !playlists.loading() && !playlists.authRequired() && !playlists.error()}>
-            <View class={message}><Text class="text-sm text-muted-foreground">{`「${source()!.title}」还没有歌单`}</Text></View>
+  return <View class="flex-1"><List scrollValue={p.scroll.y} class="flex-1" ref={r => { list = r; }} each={items()} keyExtractor={i => i.key}
+    estimatedItemSize={token("mobile-playlist-row-height")} contentStyle={{ paddingBottom: p.bottomInset }}
+    refreshIndicator={refreshKey() ? refreshIndicator : undefined} refreshing={refresh.refreshing()} pullValue={refresh.pull} onRefresh={refresh.onRefresh()}
+    header={<View style={{ paddingTop: homeContentInset() }}>
+      <If when={!data.loading() && !data.authRequired() && !data.error() && data.items().length > 0}>
+        <View class="mx-(--mobile-page-inset) mt-1.5 mb-0.5 h-(--mobile-playlist-bar-height) flex-row items-center justify-between">
+          <Text class="text-xs text-muted-foreground">{summary()}</Text>
+          <If when={counts().hasOwnershipSplit}>
+            <GlassPopover open={filterOpen()} onOpenChange={filterOpen.set} offset={4}
+              trigger={<View role="button" focusable accessibilityLabel={`筛选歌单，当前${scopeTitles[scope()]}`}
+                class={`h-(--mobile-touch-target) -mr-2 px-2 flex-row items-center gap-1 active:opacity-60 ${focus}`}>
+                <Text class={`text-xs ${scope() === "all" ? "font-medium text-muted-foreground" : "font-semibold text-primary"}`}>{scopeTitles[scope()]}</Text>
+                <View style={{ rotate: filterOpen() ? "180deg" : "0deg" }}>
+                  <Icon name="down" class="size-3.5" color={scope() === "all" ? "muted-foreground" : "primary"} />
+                </View>
+              </View>}>
+              <View role="menu" class="gap-0.5" style={{ width: token("mobile-filter-menu-width") }}>
+                <Each of={filterOptions()}>{option =>
+                  <Choice menu title={option().title} count={option().count} selected={option().value === scope()}
+                    onPress={() => { filterOpen.set(false); scope.set(option().value); }} />}
+                </Each>
+              </View>
+            </GlassPopover>
           </If>
-          <If when={!!counts().total && !visible().length}><View class={message}>
-            <Text class="text-sm text-muted-foreground">{`没有匹配“${keyword().trim()}”的歌单`}</Text>
-            <Button title="清除筛选" onPress={() => { keyword.set(""); scope.set("all"); toTop(); }} />
-          </View></If>
-        </If>
-      </View>}
-      footer={<If when={!!playlists.error()}><View class="items-center px-(--mobile-page-inset) py-4">
-        <Text role="alert" class="text-center text-destructive">{playlists.error()}</Text><Button title="重试" onPress={playlists.refresh} />
-      </View></If>}>
-      {(item, index) => <PlaylistBandRow core={props.core} item={item()} index={index()} keyword={keyword().trim()} busy={playing()}
-        open={() => props.open({ kind: "source", reference: item().reference, title: item().title, cover: item().cover })} play={() => void play(item())} />}
-    </List>
-    <If when={!!refreshKey()}><RefreshIndicator top={searchBarHeight()} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
-    <SearchTopBar scroll={scroll}>
-      <SearchField placeholder="筛选歌单" value={keyword()} inputRef={node => { input = node; }} onChange={value => { keyword.set(value); toTop(); }} onSubmit={() => input?.blur()} />
-      <If when={!!source()}><SourcePicker sources={playlists.sources()} current={source()!} onSelect={playlists.selectSource} /></If>
-    </SearchTopBar>
+        </View>
+      </If>
+      <If when={data.authRequired()}><Button title="登录来源" onPress={() => p.open({ kind: "setting", page: "plugin", title: data.source()!.title, id: data.source()!.pluginId })} /></If>
+      <If when={data.loading()}><View class="px-(--mobile-page-inset)"><Each of={[0,1,2]}>{() => <TrackRowSkeleton />}</Each></View></If>
+      <If when={!data.loading() && !data.error() && !items().length && !data.authRequired()}><ListMessage title={data.source() ? "此分组还没有歌单" : "当前来源不提供歌单"} /></If>
+      <If when={!!data.error()}><ListMessage title={data.error()!} retry={data.refresh} /></If>
+    </View>}>
+    {item => <PlaylistSleeve item={item()} busy={busy()} play={() => void play(item())} open={() => p.open({ kind: "source", reference: item().reference, title: item().title, cover: item().cover })} />}
+  </List>
+  <If when={!!refreshKey()}><RefreshIndicator top={homeContentInset()} translateY={p.scroll.translateY()} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
   </View>;
 }

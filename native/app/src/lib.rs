@@ -44,7 +44,8 @@ pub use now_playing::NowPlaying;
 pub use player_dock::PlayerDock;
 pub use lyrics_view::NowPlayingLyrics;
 pub use seek_bar::{NowPlayingSeekBar, SeekBar};
-pub use presentation::NowPlayingArtwork;
+mod mobile_poster;
+pub use mobile_poster::NowPlayingArtwork;
 pub use progress_ring::ProgressRing;
 pub use track_list::TrackList;
 

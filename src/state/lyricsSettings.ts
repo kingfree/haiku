@@ -21,6 +21,13 @@ export function lyricsSettings(props: { settings: ReturnType<typeof createSettin
     order.splice(target, 0, ...order.splice(index, 1));
     void props.settings.update({ lyricsProviderOrder: order });
   }
+  function moveEnabled(key: string, offset: number) {
+    const order = providers().map(p => p.id);
+    const enabled = order.filter(id => !settings().lyricsProvidersDisabled.includes(id));
+    const from = order.indexOf(key), to = order.indexOf(enabled[enabled.indexOf(key) + offset]);
+    [order[from], order[to]] = [order[to], order[from]];
+    void props.settings.update({ lyricsProviderOrder: order });
+  }
   async function save() {
     try {
       if (!name().trim()) throw new Error("请输入来源名称");
@@ -35,9 +42,10 @@ export function lyricsSettings(props: { settings: ReturnType<typeof createSettin
         id: id() || `custom:${Date.now()}`, name: name().trim(), urlTemplate: url().trim(),
         responseType: response(), jsonPath: path().trim(), headers: values,
       };
-      await props.settings.update({ lyricsCustomProviders: [
-        ...settings().lyricsCustomProviders.filter(p => p.id !== provider.id), provider,
-      ] });
+      const customProviders = settings().lyricsCustomProviders;
+      await props.settings.update({ lyricsCustomProviders: id()
+        ? customProviders.map(p => p.id === provider.id ? provider : p)
+        : [...customProviders, provider] });
       if (!props.settings.error()) editing.set(false);
     } catch (e) { error.set(String(e)); }
   }
@@ -50,5 +58,5 @@ export function lyricsSettings(props: { settings: ReturnType<typeof createSettin
   }
   const enable = (key: string, enabled: boolean) => props.settings.update({ lyricsProvidersDisabled: enabled
     ? settings().lyricsProvidersDisabled.filter(id => id !== key) : [...settings().lyricsProvidersDisabled, key] });
-  return { settings, providers, editing, id, name, url, response, path, headers, error, custom, edit, move, save, remove, enable };
+  return { settings, providers, editing, id, name, url, response, path, headers, error, custom, edit, move, moveEnabled, save, remove, enable };
 }

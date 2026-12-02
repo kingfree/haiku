@@ -14,7 +14,7 @@ const backdropFilter = "blur(24px)";
 export function glassMaterial(): ViewStyle {
   return {
     glassEffect: "regular", backdropFilter,
-    backgroundColor: token(blur ? "mobile-tabbar-surface" : "mobile-group-surface"),
+    backgroundColor: token(blur ? "mobile-glass-surface" : "mobile-group-surface"),
   };
 }
 
@@ -26,12 +26,14 @@ export function topBarMaterial(page: "discover" | "detail"): ViewStyle {
   return { ...material, borderBottomWidth: 1 / pixelRatio(), borderColor: token("border") };
 }
 
-/** Adds the edge highlight and shadow of a floating surface. */
-export function glassSurface(): ViewStyle {
+/** A thin edge defines the selected tab over both the page and the sticky glass header. */
+export function glassSurface(variant: "floating" | "tab" = "floating"): ViewStyle {
+  const tab = variant === "tab";
   return {
     ...glassMaterial(),
-    borderWidth: 1, borderColor: token("mobile-tabbar-highlight"),
-    boxShadow: [{ x: 0, y: token("mobile-glass-shadow-offset"), blur: token("mobile-glass-shadow-blur"),
-      color: token("mobile-tabbar-shadow") }],
+    ...(tab && { backgroundColor: token("mobile-home-tab-tint") }),
+    borderWidth: tab ? 1 / pixelRatio() : 1, borderColor: token(tab ? "mobile-home-tab-edge" : "mobile-glass-highlight"),
+    boxShadow: [{ x: 0, y: tab ? 1 : token("mobile-glass-shadow-offset"), blur: tab ? 3 : token("mobile-glass-shadow-blur"),
+      color: token(tab ? "mobile-home-tab-shadow" : "mobile-glass-shadow") }],
   };
 }

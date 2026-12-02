@@ -26,6 +26,16 @@
         "sourceHash": "c853f371170a5554e9966c3b645c73e169e875c1dc10cd002c09b17c606ea5ce",
         "onProfile": false
       }
+    },
+    "artboard/playlist-detail": {
+      "modules": [
+        "playlists"
+      ]
+    },
+    "artboard/mobile-now-playing": {
+      "modules": [
+        "playback"
+      ]
     }
   },
   "space": "personal",

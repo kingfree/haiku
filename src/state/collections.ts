@@ -1,6 +1,7 @@
 import { cleanup, signal } from "nsh";
 import type { Core } from "haiku/native";
 
+/** Persisted summary of a liked, editable or mirrored playlist. */
 export type Collection = {
   id: string; title: string; description: string; kind: "user" | "liked" | "plugin";
   position: number; trackCount: number; sourceId?: string; remoteId?: string; sourceLabel?: string;
@@ -15,4 +16,11 @@ export function mirrorCollections(core: Core) {
     revision.update((value) => value + 1);
   }));
   return { collections, revision };
+}
+
+/** One liked-key subscription serves every visible row and the open song menu. */
+export function likedTracks(core: Core) {
+  const liked = signal(new Set(core.collections.likedKeys() as string[]));
+  cleanup(core.collections.onLiked(keys => liked.set(new Set(keys as string[]))));
+  return liked;
 }

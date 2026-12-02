@@ -1,7 +1,7 @@
 import { cleanup, signal } from "nsh";
 import type { Core } from "haiku/native";
-import type { HomeTrack } from "../state/home";
-import type { PlayerSnapshot } from "../state/core";
+import type { PlayerSnapshot, TrackSummary } from "../state/core";
+import { playlistAccent } from "../ui/theme";
 import { errorMessage, toast } from "../state/toasts";
 
 type Snapshot = PlayerSnapshot & {
@@ -11,10 +11,10 @@ type Snapshot = PlayerSnapshot & {
 };
 
 /** The mini player, queue and full-screen transport share one low-frequency subscription. */
-export function createMobilePlayback(core: Core) {
-  const current = signal<HomeTrack | null>(null), playing = signal(false), buffering = signal(false);
+export function createMobilePlayback(core: Core, open: import("nsh").Signal<boolean>) {
+  const current = signal<TrackSummary | null>(null), playing = signal(false), buffering = signal(false);
   const mode = signal<Snapshot["mode"]>("sequential");
-  const queue = signal<HomeTrack[]>([]), index = signal(-1), open = signal(false);
+  const queue = signal<TrackSummary[]>([]), index = signal(-1);
   let version = -1, generation = -1, lastError = "";
   function showError(message: string) {
     toast.show({ id: "mobile-playback-error", title: "播放失败", description: message, tone: "error" });
@@ -35,13 +35,14 @@ export function createMobilePlayback(core: Core) {
     if (message && message !== lastError) showError(message);
     lastError = message;
   }));
+  const accent = playlistAccent(core, () => current()?.cover ?? undefined, () => current()?.source, "all");
   async function command(work: Promise<void>) {
     try { await work; } catch (e) {
       const message = errorMessage(e);
       if (message !== lastError) showError(message);
     }
   }
-  return { core, current, playing, buffering, mode, queue, index, queueOpen: open, command };
+  return { core, accent, current, playing, buffering, mode, queue, index, queueOpen: open, command };
 }
 
 /** Shell-owned playback controls and queue state. */
