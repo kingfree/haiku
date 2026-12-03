@@ -40,8 +40,9 @@ const edit = "asset:/ui/icons/edit-pencil.svg";
 const trash = "asset:/ui/icons/trash.svg";
 const minus = "asset:/ui/icons/minus.svg";
 const square = "asset:/ui/icons/square.svg";
+const nowPlaying = "asset:/ui/icons/now-playing.svg";
 const icons = { bookmark, bookmarkCheck, home, grid, radio, search, music, heart, clock, stats, download, settings, left, right, down, close, warning, plus, check, palette,
-  user, play, pause, skipNext, skipPrev, playlist, captions, folder, plug, sync, keyboard, code, edit, more, trash, minus, square,
+  user, play, pause, skipNext, skipPrev, playlist, captions, folder, plug, sync, keyboard, code, edit, more, trash, minus, square, nowPlaying,
   harmonyosDownload, harmonyosHeart, harmonyosHeartFill, harmonyosDotGrid1x2 };
 export type IconName = keyof typeof icons;
 export function Icon(props: {

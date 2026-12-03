@@ -62,7 +62,7 @@ export function PlaybackQueue(props: { player: MobilePlayback }) {
       <Icon name="close" class="size-5" /></Button>}>
     <If when={!queue().length}><ListMessage title="播放队列为空" /></If>
     <List class="flex-1" each={queue()} estimatedItemSize={token("mobile-track-height")} initialScrollIndex={Math.max(0, index())}>
-      {(track, i) => <View class="mx-2 px-3 rounded-xl" style={{ backgroundColor: index() === i() ? props.player.accent()?.soft ?? token("selection") : undefined }}><TrackRow accent={props.player.accent() ?? undefined} track={track()} playing={index() === i()} trailing={index() === i() ? "play" : undefined} onPlay={() => void command(core.player.jump(i()))} /></View>}
+      {(track, i) => <View class="mx-2 px-3 rounded-xl" style={{ backgroundColor: index() === i() ? props.player.accent()?.soft ?? token("selection") : undefined }}><TrackRow accent={props.player.accent() ?? undefined} track={track()} playing={index() === i()} trailing={index() === i() ? "playing" : undefined} onPlay={() => void command(core.player.jump(i()))} /></View>}
     </List>
   </Sheet>;
 }

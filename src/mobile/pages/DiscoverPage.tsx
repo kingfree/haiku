@@ -6,7 +6,7 @@ import type { PluginSnapshot } from "../../state/plugins";
 import { useSource, createHome, createHomeSections, sectionRows, type HomeSection } from "../../state/home";
 import { usePlayingKey } from "../../state/playback";
 import type { MobileCard } from "../tabs";
-import { DiscoverShelf, DiscoverSkeleton } from "../ui/DiscoverShelves";
+import { DiscoverShelf, DiscoverSkeleton, feedRowHeight } from "../ui/DiscoverShelves";
 
 const columns = 2;
 
@@ -27,10 +27,11 @@ export function DiscoverPage(props: {
   }
   return <View class="flex-1 bg-background">
     <List scrollValue={props.scroll.y} ref={node => { list = node; }} class="flex-1" each={sections.rest()} keyExtractor={row => row.id}
-      onLayout={e => width.set(e.bounds.size.width)} estimatedItemSize={token("mobile-feed-estimate")}
+      onLayout={e => width.set(e.bounds.size.width)} estimatedItemSize={width() ? feedRowHeight(width(), columns) : token("mobile-feed-estimate")}
       contentStyle={{ paddingBottom: props.bottomInset }}
       refreshIndicator={refreshIndicator} pullValue={refresh.pull} refreshing={refresh.refreshing()} onRefresh={refresh.onRefresh()}
-      onLoadMore={home.requestMore}
+      // Requesting three viewports early lets the prefetched page land before a fling reaches the end.
+      onLoadMore={home.requestMore} loadMoreThreshold={3}
       header={<View style={{ paddingTop: homeContentInset() }}>
         <If when={!!source() && !source()!.caps.includes("home")}><Text class="p-(--mobile-page-inset) text-muted-foreground">当前来源不提供推荐，可在顶栏切换来源</Text></If>
         <If when={!source()}><Text class="px-(--mobile-page-inset) text-muted-foreground" style={{ fontSize: token("mobile-body-size") }}>暂无音乐来源。请前往「我的」添加来源。</Text></If>

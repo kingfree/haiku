@@ -40,7 +40,7 @@ function FeedRow(props: { items: FeedItem[]; open: (item: FeedItem) => void }) {
         <View class="w-full aspect-square rounded-(--mobile-shelf-card-radius)" style={coverElevation()}>
           <ShelfCover src={card().item.cover} class="absolute inset-0 rounded-(--mobile-shelf-card-radius)" />
         </View>
-        <Text class="mt-(--mobile-shelf-caption-gap) font-medium text-foreground" style={{ fontSize: token("mobile-shelf-title-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>{card().item.title}</Text>
+        <Text class="mt-(--mobile-shelf-caption-gap) font-medium text-foreground" style={{ fontSize: token("mobile-shelf-title-size"), lineHeight: token("mobile-shelf-title-line"), numberOfLines: 1, textOverflow: "ellipsis" }}>{card().item.title}</Text>
         <If when={card().kind === "tracks"}>
           <Text class="mt-(--mobile-label-gap) text-muted-foreground" style={{ fontSize: token("mobile-feed-artist-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>
             {artistCredit(card().item.artists)}
@@ -65,6 +65,15 @@ function createAction() {
 
 // An in-flight request belongs to its data even after its virtual cell is recycled.
 const actions = new WeakMap<object, ReturnType<typeof createAction>>();
+
+/**
+ * The height of a continued feed row of entries at this list width. Rows a fling skipped are laid out at the
+ * estimate until they bind; matching it keeps their real size from shifting the content after the fling settles.
+ */
+export function feedRowHeight(width: number, columns: number) {
+  const cover = (width - 2 * token("mobile-page-inset") - (columns - 1) * token("mobile-card-gap")) / columns;
+  return token("mobile-feed-row-gap") + cover + token("mobile-shelf-caption-gap") + token("mobile-shelf-title-line");
+}
 
 /** Renders one source shelf or one recycled feed row with its own action feedback. */
 export function DiscoverShelf(props: {

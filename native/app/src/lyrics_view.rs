@@ -226,7 +226,7 @@ fn karaoke_line(p: Rc<Presentation>, at: Position, mobile: bool) -> impl IntoEle
                         .font_family(player_font)
                         .line_height(nsh_core::LineHeight::Multiple(1.4))
                         .font_weight(if mobile { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                        .text_color(move || theme().color(if mobile { "mobile-player-weak" } else { "lyric-inactive" }).unwrap())
+                        .text_color(move || theme().color(if mobile { "mobile-player-secondary" } else { "lyric-inactive" }).unwrap())
                         .on_layout(move |b: &Bounds<Points>| width.set(b.size.width.0)),
                 )
                 .child(
@@ -396,7 +396,10 @@ fn lyric_list(p: Rc<Presentation>, mobile: bool) -> impl IntoElement {
                     .style_with(move |s| if mobile { s } else { s.px_3() }).py(move || if mobile { player_size("mobile-player-line-gap") * 0.5 } else { px(10.) }).justify_center().gap(px(6.))
                     .app_class("rounded-(--radius) active:opacity-80 focus-visible:outline-2 focus-visible:outline-lyric-active")
                     .opacity(move || {
-                        if mobile || !lyrics.with(|l| l.synced) { return 1_f32; }
+                        if !lyrics.with(|l| l.synced) { return 1_f32; }
+                        // Mobile dims every other row by one step so the unsung part of the current
+                        // line (secondary ink) stays visibly between sung words and the rest.
+                        if mobile { return if current.get().is_some_and(|i| i != at.index()) { 0.6 } else { 1. }; }
                         match current.get() {
                             Some(i) if i == at.index() => 1_f32,
                             Some(i) => (0.78_f32 - i.abs_diff(at.index()) as f32 * 0.18).max(0.15),

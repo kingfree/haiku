@@ -18,7 +18,7 @@ export function resultText(value: string, keyword?: string, highlight?: string) 
 
 /** Shared song row. Playback controls can be supplied alongside the row. */
 export function TrackRow(props: {
-  track: HomeTrack; accent?: Accent; keyword?: string; playing: boolean; disabled?: boolean; trailing?: "play"; onPlay: () => void;
+  track: HomeTrack; accent?: Accent; keyword?: string; playing: boolean; disabled?: boolean; trailing?: "play" | "playing"; onPlay: () => void;
 }) {
   const quality = () => props.track.quality?.[0];
   const hiRes = () => ["hires", "hi-res"].includes(quality()?.toLowerCase() ?? "");
@@ -43,8 +43,10 @@ export function TrackRow(props: {
           </Text>
         </View>
       </View>
-      <If when={props.trailing === "play"}><View class="w-(--mobile-touch-target) items-center justify-center">
-        <Icon name="play" class="size-(--mobile-track-play-icon-size)" color="muted-foreground" />
+      <If when={!!props.trailing}><View class="w-(--mobile-touch-target) items-center justify-center">
+        {props.trailing === "playing"
+          ? <Icon name="nowPlaying" class="size-(--mobile-track-play-icon-size)" color="primary" tint={props.accent?.primary} />
+          : <Icon name="play" class="size-(--mobile-track-play-icon-size)" color="muted-foreground" />}
       </View></If>
     </Button>
   </View>;
