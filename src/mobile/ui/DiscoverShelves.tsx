@@ -11,13 +11,13 @@ import type { MobileCard } from "../tabs";
 import { CardShelf } from "./CardShelf";
 import { DiscoverEntries } from "./DiscoverEntries";
 import { DiscoverTracks } from "./DiscoverTracks";
-import { ShelfCover } from "./ShelfCover";
+import { coverElevation, ShelfCover } from "./ShelfCover";
 import { TrackRowSkeleton } from "./TrackRow";
 
 function ShelfMore(props: { title: string; open: () => void }) {
   const hitInset = (token("mobile-touch-target") - token("mobile-shelf-heading-height")) / 2;
   return <Button hitSlop={{ top: hitInset, bottom: hitInset }} accessibilityLabel={`更多${props.title}`} onPress={props.open}
-    class={`min-w-(--mobile-touch-target) h-(--mobile-shelf-heading-height) flex-row items-center justify-end active:opacity-60 ${focus}`}>
+    class={`h-(--mobile-shelf-heading-height) flex-row items-center gap-(--mobile-label-gap) rounded-full bg-muted px-(--mobile-shelf-more-inset) active:opacity-60 ${focus}`}>
     <Text class="text-muted-foreground" style={{ fontSize: token("mobile-shelf-caption-size") }}>更多</Text>
     <Icon name="right" class="size-(--mobile-shelf-more-icon-size)" color="muted-foreground" />
   </Button>;
@@ -37,8 +37,10 @@ function FeedRow(props: { items: FeedItem[]; open: (item: FeedItem) => void }) {
       <Button class={`flex-1 min-w-0 items-stretch active:opacity-60 ${focus}`}
         accessibilityLabel={card().kind === "tracks" ? `播放${card().item.title}` : card().item.title}
         onPress={() => props.open(card())}>
-        <ShelfCover src={card().item.cover} class="w-full aspect-square rounded-(--radius-panel)" />
-        <Text class="mt-(--mobile-shelf-caption-gap) text-foreground" style={{ fontSize: token("mobile-body-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>{card().item.title}</Text>
+        <View class="w-full aspect-square rounded-(--mobile-shelf-card-radius)" style={coverElevation()}>
+          <ShelfCover src={card().item.cover} class="absolute inset-0 rounded-(--mobile-shelf-card-radius)" />
+        </View>
+        <Text class="mt-(--mobile-shelf-caption-gap) font-medium text-foreground" style={{ fontSize: token("mobile-shelf-title-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>{card().item.title}</Text>
         <If when={card().kind === "tracks"}>
           <Text class="mt-(--mobile-label-gap) text-muted-foreground" style={{ fontSize: token("mobile-feed-artist-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>
             {artistCredit(card().item.artists)}
@@ -128,8 +130,8 @@ export function DiscoverSkeleton() {
     <View class="px-(--mobile-page-inset) flex-row gap-(--mobile-card-gap)">
       <Each of={[0, 1]}>{() => <View class="w-(--mobile-hero-width) h-(--mobile-hero-height) shrink-0 rounded-(--mobile-hero-radius) bg-muted" />}</Each>
     </View>
-    <View class="pl-(--mobile-page-inset) pr-(--mobile-track-peek-inset) pt-(--mobile-shelf-top)">
-      <Each of={[0, 1, 2]}>{() => <TrackRowSkeleton />}</Each>
+    <View class="ml-(--mobile-page-inset) mr-(--mobile-track-peek-inset) mt-(--mobile-shelf-top) rounded-(--mobile-track-card-radius) bg-mobile-group-surface py-(--mobile-track-card-pad)">
+      <Each of={[0, 1, 2]}>{() => <View class="px-(--mobile-track-card-inset)"><TrackRowSkeleton /></View>}</Each>
     </View>
   </View>;
 }

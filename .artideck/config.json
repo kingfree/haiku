@@ -20,10 +20,10 @@
         "identitySynced": true,
         "id": "ygJ99rX1q3b9zTGOemPrQ",
         "url": "https://artideck.dev/a/ygJ99rX1q3b9zTGOemPrQ",
-        "publishedAt": "2026-12-02T08:44:49.188Z",
+        "publishedAt": "2026-12-03T03:11:38.272Z",
         "visibility": "private",
-        "fingerprint": "c7cb103b565a5eea7d9cf61f4514d9c16fe0d657bde1edadf163a9fa16241a78",
-        "sourceHash": "c853f371170a5554e9966c3b645c73e169e875c1dc10cd002c09b17c606ea5ce",
+        "fingerprint": "fbe5312ee90e5deb2838bd7165fe5b0f7e85950b990315f8f6e6f46a674346fc",
+        "sourceHash": "dd4f06fc3b66c7ede925bfb5032e3abde81846e20b316eb1c3766fd18307c7aa",
         "onProfile": false
       }
     },
@@ -39,5 +39,6 @@
     }
   },
   "space": "personal",
-  "autoPublish": true
+  "autoPublish": true,
+  "modulesSynced": "add:678cc31dc45cd560915dc24f5d571913a1dfb78fcdb781cb0b8e69ae80fadd77"
 }

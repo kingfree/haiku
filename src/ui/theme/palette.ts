@@ -137,6 +137,8 @@ export function brandPalette(seed: string, dark: boolean, mobile = false): Recor
     "mobile-glass-menu-selected": primary + (dark ? "2e" : "1c"),
     "mobile-home-tab-tint": s.foreground + (dark ? "14" : "0f"),
     "mobile-switch-off": dark ? "#ffffff2e" : s.foreground + "1f",
+    // Artwork carries its own shadow so a flat cover does not read as pasted onto the page.
+    "mobile-cover-shadow": dark ? oklch(0, 0, 0, 0.42) : oklch(0.2, 0.03 * k, h, 0.17),
     "mobile-detail-bar-surface": s.background + (dark ? "e6" : "eb"),
     "mobile-detail-back-surface": opaqueTint(s.background, dark ? "#ffffff" : s.foreground, dark ? 0.14 : 0.08),
     "navigation-backdrop-tint": s.background + Math.round(s.navAlpha * 255).toString(16),

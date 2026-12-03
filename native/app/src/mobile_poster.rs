@@ -1,7 +1,7 @@
 //! Full-width mobile artwork whose top and bottom edges dissolve into the page surface.
 use base64::Engine;
 use haiku_palette::{CoverTheme, RgbaColor};
-use image::{ImageEncoder, Rgb, Rgb32FImage, RgbaImage, codecs::png::PngEncoder, imageops};
+use image::{ImageEncoder, Rgb, Rgb32FImage, Rgba32FImage, RgbaImage, codecs::png::PngEncoder, imageops};
 use nsh_base::theme;
 use nsh_core::{ResizeMode, prelude::*};
 
@@ -28,12 +28,18 @@ impl CoverEdges {
 }
 
 // Both the texture and its placement use the short side of the displayed cover as their unit.
-// A veil of the edge colour rises over the last stretch of the jacket and simply continues
-// outside it. Its lightness never changes, so the join can neither glow nor darken.
+// The cover fades into an extension of its own colours, which in turn settles on the page
+// surface, so the join never has to invent a colour the cover does not already show.
 const INNER_REACH: f32 = 0.24;
 const OUTER_REACH: f32 = 0.35;
-// Width of the column smoothing that keeps a hint of the edge's local hues in the veil.
-const HUE_SPREAD: f32 = 0.2;
+// The extension starts this far inside the cover on every side, so a printed frame or a hairline
+// border is covered by the colours behind it instead of being repeated outward as a halo.
+const EDGE_SKIP: f32 = 0.05;
+// Blur radii in the same unit, horizontal first. Horizontal reaches further so lettering and
+// stripes cannot survive as streaks, while the seam keeps enough vertical detail to meet the
+// cover; the wider pair leaves only soft colour fields once the extension leaves the cover.
+const SEAM_BLUR: [f32; 2] = [0.16, 0.06];
+const FIELD_BLUR: [f32; 2] = [0.32, 0.14];
 
 fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -86,50 +92,114 @@ fn dither(x: u32, y: u32) -> f32 {
     (v & 0xff) as f32 / 255. - 0.5
 }
 
-/// Renders one edge's veil and returns the surface colour it settles on. Inside the jacket the
-/// veil fades in at the surface's lightness, tinted by the hues just behind it; outside it is
-/// opaque and its tint glides onto the surface, so its far row is exactly the page fill.
-fn edge_texture(pixels: &RgbaImage, top: bool, theme: &CoverTheme) -> (String, RgbaColor) {
-    const WIDTH: u32 = 192;
-    const HEIGHT: u32 = 128;
-    let short_side = pixels.width().min(pixels.height());
-    let depth = ((short_side as f32 * INNER_REACH).round() as u32).max(1);
-    let y = if top { 0 } else { pixels.height() - depth };
-    let strip = imageops::crop_imm(pixels, 0, y, pixels.width(), depth);
-    // One colour per column, averaged in linear light over the part of the cover the veil covers.
-    let profile = imageops::resize(&*strip, WIDTH, 1, imageops::FilterType::Triangle);
-    let backing = [theme.background.r, theme.background.g, theme.background.b].map(linear);
-    let columns = Rgb32FImage::from_fn(WIDTH, 1, |x, _| {
-        let p = profile.get_pixel(x, 0);
-        let alpha = f32::from(p[3]) / 255.;
-        Rgb(std::array::from_fn(|c| backing[c] + (linear(p[c]) - backing[c]) * alpha))
+/// Signed distance of a texture row from the cover's edge, in the unit above: negative inside
+/// the cover, positive in the extension.
+fn row_distance(row: u32, height: u32, top: bool) -> f32 {
+    let t = row as f32 / (height - 1) as f32;
+    (if top { 1. - t } else { t }) * (INNER_REACH + OUTER_REACH) - INNER_REACH
+}
+
+/// Blurs with radii given in cover units. The image crate derives sigma from the kernel size,
+/// so the radii are converted the way its own parameters are. Mirrored borders keep the blur
+/// from collapsing onto the edge colours, which would leave a band down each side of the cover.
+fn soften(field: &Rgb32FImage, [horizontal, vertical]: [f32; 2], texels_per_unit: f32) -> Rgb32FImage {
+    let kernel = |radius: f32| (2. * ((radius * texels_per_unit - 0.8) / 0.3 + 1.) + 1.).round() as u32;
+    let (columns, rows) = (kernel(horizontal), kernel(vertical));
+    let (pad_x, pad_y) = ((columns - 1) / 2, (rows - 1) / 2);
+    let (width, height) = field.dimensions();
+    let mirror = |v: i64, size: i64| {
+        let period = 2 * (size - 1);
+        let folded = v.rem_euclid(period);
+        (if folded < size { folded } else { period - folded }) as u32
+    };
+    let padded = Rgb32FImage::from_fn(width + 2 * pad_x, height + 2 * pad_y, |x, y| {
+        let column = mirror(i64::from(x) - i64::from(pad_x), i64::from(width));
+        let row = mirror(i64::from(y) - i64::from(pad_y), i64::from(height));
+        *field.get_pixel(column, row)
     });
-    let mean: [f32; 3] =
-        std::array::from_fn(|c| columns.pixels().map(|p| p[c]).sum::<f32>() / WIDTH as f32);
+    let blurred = imageops::blur_advanced(
+        &padded,
+        imageops::GaussianBlurParameters::new_anisotropic_kernel_size(columns as f32, rows as f32),
+    );
+    imageops::crop_imm(&blurred, pad_x, pad_y, width, height).to_image()
+}
+
+/// Renders one edge's extension and returns the surface colour it settles on. The extension is
+/// the cover's own band behind the edge, mirrored outward and blurred: at the seam it still
+/// carries the cover's colours, so a bright frame dissolves into them instead of glowing, and
+/// further out only smooth fields remain, so no lettering survives as a mirror image. The cover
+/// fades into it from the inside and the extension fades into the page surface from the outside.
+fn edge_texture(pixels: &RgbaImage, top: bool, theme: &CoverTheme) -> (String, RgbaColor) {
+    const WIDTH: u32 = 96;
+    const UPSCALE: u32 = 2;
+    let short_side = pixels.width().min(pixels.height()) as f32;
+    let texel = pixels.width() as f32 / WIDTH as f32;
+    // Square texels keep the blur radii meaningful in both directions.
+    let height = ((short_side * (INNER_REACH + OUTER_REACH)) / texel).round().max(2.) as u32;
+    let skip = (short_side * EDGE_SKIP).round() as u32;
+    let depth = ((short_side * INNER_REACH).round() as u32 - skip).max(1);
+    let y = if top { skip } else { pixels.height() - skip - depth };
+    let side = (pixels.width() as f32 * EDGE_SKIP).round() as u32;
+    let band = imageops::resize(
+        &*imageops::crop_imm(pixels, side, y, pixels.width() - 2 * side, depth),
+        WIDTH,
+        ((depth as f32 / texel).round() as u32).max(1),
+        imageops::FilterType::Triangle,
+    );
+    let backing = [theme.background.r, theme.background.g, theme.background.b].map(linear);
+    let over_backing = |p: &image::Rgba<u8>| {
+        let alpha = f32::from(p[3]) / 255.;
+        std::array::from_fn(|c| backing[c] + (linear(p[c]) - backing[c]) * alpha)
+    };
+    // Folding the outward distances back into the band keeps the extension inside the colours
+    // the cover shows near this edge.
+    let mirrored = Rgb32FImage::from_fn(WIDTH, height, |x, row| {
+        let mut reach = row_distance(row, height, top).abs() + EDGE_SKIP;
+        while reach > INNER_REACH {
+            reach = 2. * INNER_REACH - reach;
+        }
+        let span = (reach.max(EDGE_SKIP) - EDGE_SKIP) / (INNER_REACH - EDGE_SKIP);
+        let index = (span * (band.height() - 1) as f32).round() as u32;
+        let source = if top { index } else { band.height() - 1 - index };
+        Rgb(over_backing(band.get_pixel(x, source)))
+    });
+    let texels_per_unit = short_side / texel;
+    let seam = soften(&mirrored, SEAM_BLUR, texels_per_unit);
+    let field = soften(&mirrored, FIELD_BLUR, texels_per_unit);
+    let pixels_count = (band.width() * band.height()) as f32;
+    let mean: [f32; 3] = std::array::from_fn(|c| {
+        band.pixels().map(|p| over_backing(p)[c]).sum::<f32>() / pixels_count
+    });
     let [r, g, b] = mean.map(|v| (srgb(v) * 255.).round() as u8);
     let surface = theme.edge_surface([r, g, b, 255]);
-    let unit = short_side as f32 * WIDTH as f32 / pixels.width() as f32;
-    let tints = imageops::fast_blur(&columns, unit * HUE_SPREAD);
     let settled = oklab([surface.r, surface.g, surface.b].map(linear));
 
-    let field = RgbaImage::from_fn(WIDTH, HEIGHT, |x, y| {
-        let row = if top { HEIGHT - 1 - y } else { y };
-        let distance = row as f32 / (HEIGHT - 1) as f32 * (INNER_REACH + OUTER_REACH) - INNER_REACH;
+    let blended = Rgba32FImage::from_fn(WIDTH, height, |x, row| {
+        let distance = row_distance(row, height, top);
         let (settle, opacity) = if distance < 0. {
             (0., smoothstep(1. + distance / INNER_REACH))
         } else {
             (smoothstep(distance / OUTER_REACH), 1.)
         };
-        let local = oklab(tints.get_pixel(x, 0).0);
-        let lab = [settled[0], local[1], local[2]];
-        let color = linear_from_oklab(mix(lab, settled, settle));
+        // Mirrored detail must not survive as readable lettering: the blur reaches its full
+        // radius halfway out, well before the extension hands over to the page surface.
+        let spread = smoothstep(distance / (OUTER_REACH * 0.5));
+        let local = mix(oklab(seam.get_pixel(x, row).0), oklab(field.get_pixel(x, row).0), spread);
+        let color = linear_from_oklab(mix(local, settled, settle));
+        image::Rgba([color[0], color[1], color[2], opacity])
+    });
+    // Upsampling before quantizing keeps the 8-bit steps of a stretched texture from reading
+    // as bands across the page.
+    let smooth = imageops::resize(&blended, WIDTH * UPSCALE, height * UPSCALE, imageops::FilterType::Triangle);
+    let texture = RgbaImage::from_fn(smooth.width(), smooth.height(), |x, y| {
+        let p = smooth.get_pixel(x, y).0;
         let noise = dither(x, y);
-        let rgb: [u8; 3] = std::array::from_fn(|c| (srgb(color[c]) * 255. + noise).round().clamp(0., 255.) as u8);
-        image::Rgba([rgb[0], rgb[1], rgb[2], (opacity * 255.).round() as u8])
+        let rgb: [u8; 3] = std::array::from_fn(|c| (srgb(p[c]) * 255. + noise).round().clamp(0., 255.) as u8);
+        image::Rgba([rgb[0], rgb[1], rgb[2], (p[3] * 255.).round().clamp(0., 255.) as u8])
     });
     let mut bytes = Vec::new();
     PngEncoder::new(&mut bytes)
-        .write_image(&field, WIDTH, HEIGHT, image::ExtendedColorType::Rgba8)
+        .write_image(&texture, texture.width(), texture.height(), image::ExtendedColorType::Rgba8)
         .expect("writing an in-memory RGBA texture");
     (
         format!(
