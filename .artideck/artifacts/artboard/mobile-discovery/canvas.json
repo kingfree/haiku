@@ -1,0 +1,604 @@
+{
+  "version": 1,
+  "title": "Haiku 手机发现页",
+  "activePage": "mobile-components",
+  "pages": [
+    {
+      "id": "discover",
+      "name": "发现页"
+    },
+    {
+      "id": "homepage",
+      "name": "首页四页签"
+    },
+    {
+      "id": "playlist-rows",
+      "name": "歌单行设计"
+    },
+    {
+      "id": "search",
+      "name": "手机搜索"
+    },
+    {
+      "id": "search-sources",
+      "name": "跨来源搜索"
+    },
+    {
+      "id": "playlist-details",
+      "name": "歌单详情"
+    },
+    {
+      "id": "playlist-detail-v2",
+      "name": "歌单详情 · 第二版"
+    },
+    {
+      "id": "playlist-cover",
+      "name": "歌单详情 · 单封面"
+    },
+    {
+      "id": "now-playing",
+      "name": "正在播放"
+    },
+    {
+      "id": "mobile-components",
+      "name": "移动端组件总览"
+    }
+  ],
+  "boards": {
+    "shelves": {
+      "page": "discover",
+      "file": "pages/shelves.html",
+      "title": "A · 并排精选",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "spotlight": {
+      "page": "discover",
+      "file": "pages/spotlight.html",
+      "title": "B · 单张主推",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "jump": {
+      "page": "discover",
+      "file": "pages/jump.html",
+      "title": "C · 书架索引",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "recommend": {
+      "page": "homepage",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "recommend"
+      },
+      "title": "推荐",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "playlists": {
+      "page": "homepage",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists"
+      },
+      "title": "歌单",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "categories": {
+      "page": "homepage",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "categories"
+      },
+      "title": "分类",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "favorites": {
+      "page": "homepage",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "favorites"
+      },
+      "title": "收藏",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 1446,
+      "y": 473
+    },
+    "row-sleeve": {
+      "page": "playlist-rows",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "rowStyle": "sleeve"
+      },
+      "title": "A · 黑胶唱片套",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "row-poster": {
+      "page": "playlist-rows",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "rowStyle": "poster"
+      },
+      "title": "B · 横幅海报",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "row-index": {
+      "page": "playlist-rows",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "rowStyle": "index"
+      },
+      "title": "C · 曲目索引",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "search-compact": {
+      "page": "search",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "compact"
+      },
+      "title": "A · 轻量标签 · 入口",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "search-feature": {
+      "page": "search",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "feature"
+      },
+      "title": "B · 首项突出 · 入口",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "search-ledger": {
+      "page": "search",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "ledger"
+      },
+      "title": "C · 紧凑清单 · 入口",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "search-compact-results": {
+      "page": "search",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "compact",
+        "query": "星"
+      },
+      "title": "A · 轻量标签 · 结果",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 1550
+    },
+    "search-feature-results": {
+      "page": "search",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "feature",
+        "query": "星"
+      },
+      "title": "B · 首项突出 · 结果",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 1550
+    },
+    "search-ledger-results": {
+      "page": "search",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "ledger",
+        "query": "星"
+      },
+      "title": "C · 紧凑清单 · 结果",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 1550
+    },
+    "providers-together": {
+      "page": "search-sources",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "compact",
+        "query": "星",
+        "onlySource": ""
+      },
+      "title": "全部来源",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "providers-one": {
+      "page": "search-sources",
+      "file": "pages/homepage.html",
+      "props": {
+        "searchLayout": "compact",
+        "query": "星",
+        "onlySource": "酷狗音乐"
+      },
+      "title": "展开酷狗音乐",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "detail-record": {
+      "page": "playlist-details",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "record"
+      },
+      "title": "A · 黑胶内页",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "detail-poster": {
+      "page": "playlist-details",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "poster"
+      },
+      "title": "B · 封面海报",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "detail-catalog": {
+      "page": "playlist-details",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "catalog"
+      },
+      "title": "C · 曲序目录",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "detail-v2-fade": {
+      "page": "playlist-detail-v2",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "fade"
+      },
+      "title": "A · 封面渐隐",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 473
+    },
+    "detail-v2-mix": {
+      "page": "playlist-detail-v2",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "mix"
+      },
+      "title": "B · 单封面",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 473
+    },
+    "detail-v2-press": {
+      "page": "playlist-detail-v2",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "press"
+      },
+      "title": "C · 左文右图",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 473
+    },
+    "playlist-cover-preview": {
+      "page": "playlist-cover",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "mix"
+      },
+      "title": "夜间歌单",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 32
+    },
+    "playlist-cover-warm": {
+      "page": "playlist-cover",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "mix",
+        "playlistIndex": 2,
+        "previewTitle": "华语精选：那些陪我们走过漫长岁月的歌"
+      },
+      "title": "华语精选 · 长标题",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 32
+    },
+    "playlist-menu-preview": {
+      "page": "playlist-cover",
+      "file": "pages/homepage.html",
+      "props": {
+        "tab": "playlists",
+        "detailLayout": "mix",
+        "trackMenu": true
+      },
+      "title": "歌曲菜单",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 32
+    },
+    "playing-cover": {
+      "page": "now-playing",
+      "file": "pages/homepage.html",
+      "props": {
+        "playerView": "cover"
+      },
+      "title": "封面",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 0,
+      "y": 32
+    },
+    "playing-lyrics": {
+      "page": "now-playing",
+      "file": "pages/homepage.html",
+      "props": {
+        "playerView": "lyrics"
+      },
+      "title": "歌词",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 482,
+      "y": 32
+    },
+    "playing-queue": {
+      "page": "now-playing",
+      "file": "pages/homepage.html",
+      "props": {
+        "playerView": "cover",
+        "queueOpen": true
+      },
+      "title": "播放队列",
+      "w": 402,
+      "h": 874,
+      "interactive": true,
+      "x": 964,
+      "y": 32
+    },
+    "component-library": {
+      "page": "mobile-components",
+      "file": "pages/components.html",
+      "title": "Haiku · 移动端通用组件",
+      "interactive": true,
+      "w": 1260,
+      "h": 1188,
+      "x": 0,
+      "y": 32
+    }
+  },
+  "groups": {
+    "discover-layout": {
+      "title": "发现页首屏怎样浏览更顺手？",
+      "boards": [
+        "shelves",
+        "spotlight",
+        "jump"
+      ],
+      "choose": true,
+      "recommend": "shelves",
+      "round": "discover-round"
+    },
+    "homepage-tabs": {
+      "title": "同一首页的四个页签",
+      "boards": [
+        "recommend",
+        "playlists",
+        "categories",
+        "favorites"
+      ],
+      "round": "homepage-round"
+    },
+    "playlist-row-options": {
+      "title": "你更喜欢哪种歌单行？",
+      "boards": [
+        "row-sleeve",
+        "row-poster",
+        "row-index"
+      ],
+      "choose": true,
+      "round": "playlist-row-round"
+    },
+    "search-entry": {
+      "title": "进入搜索时，你喜欢哪种布局？",
+      "boards": [
+        "search-compact",
+        "search-feature",
+        "search-ledger"
+      ],
+      "round": "search-round",
+      "choose": true
+    },
+    "search-results": {
+      "title": "查询「星」后的结果",
+      "boards": [
+        "search-compact-results",
+        "search-feature-results",
+        "search-ledger-results"
+      ],
+      "round": "search-round"
+    },
+    "provider-flow": {
+      "title": "从全部来源到单个来源",
+      "boards": [
+        "providers-together",
+        "providers-one"
+      ],
+      "round": "provider-round"
+    },
+    "detail-layout": {
+      "title": "你更喜欢哪种歌单详情？",
+      "boards": [
+        "detail-record",
+        "detail-poster",
+        "detail-catalog"
+      ],
+      "round": "detail-round",
+      "choose": true
+    },
+    "detail-v2": {
+      "title": "你想沿哪一版继续？",
+      "boards": [
+        "detail-v2-fade",
+        "detail-v2-mix",
+        "detail-v2-press"
+      ],
+      "choose": true,
+      "round": "detail-v2-round"
+    }
+  },
+  "notes": {
+    "discover-round": {
+      "kind": "title",
+      "page": "discover",
+      "text": "发现页 · 首屏与浏览",
+      "description": "三版复用同一组书架，按来源顺序排列。试试点电台封面、播放一首歌，再切到没有推荐的演示来源。画板仅模拟播放状态。",
+      "x": 0,
+      "y": 0
+    },
+    "homepage-round": {
+      "kind": "title",
+      "page": "homepage",
+      "text": "首页 · 四个页签",
+      "description": "收藏页展示本机创建的跨来源歌单。试试新建歌单、从两个来源添加歌曲，再用底部控制栏查看队列。播放为示例状态。",
+      "x": 0,
+      "y": 0
+    },
+    "playlist-row-round": {
+      "kind": "title",
+      "page": "playlist-rows",
+      "text": "歌单 · 三种列表样式",
+      "description": "点歌单查看歌曲，点播放键试听整张歌单的队列效果。切到「收藏」可对照本地歌单。",
+      "x": 0,
+      "y": 0
+    },
+    "search-round": {
+      "kind": "title",
+      "page": "search",
+      "text": "搜索 · 从关键词到播放",
+      "description": "上排点历史词「星」或输入后回车，下排直接看同一关键词的结果。点框内插件图标可切换来源。",
+      "x": 0,
+      "y": 0
+    },
+    "provider-round": {
+      "kind": "title",
+      "page": "search-sources",
+      "text": "搜索 · 一次看全来源",
+      "description": "用同一个「星」对照两种状态。点来源标题右侧的「查看全部」展开完整列表，点「全部来源」返回。曲目、歌手、专辑和歌单都按插件能力分组。画板使用示例曲库。",
+      "x": 0,
+      "y": 0
+    },
+    "detail-round": {
+      "kind": "title",
+      "page": "playlist-details",
+      "text": "歌单详情",
+      "description": "同一张歌单的三种排版。点曲目试听队列效果，点行尾 ＋ 收进本地歌单。返回后切到「收藏」，可预览本地混合来源的歌单。",
+      "x": 0,
+      "y": 0
+    },
+    "detail-v2-round": {
+      "kind": "title",
+      "page": "playlist-detail-v2",
+      "text": "歌单详情 · 夜间歌单",
+      "description": "同一张七首歌的歌单。点曲目从这首开始播放，点「存入歌单」把歌曲加入本地歌单。",
+      "x": 0,
+      "y": 0
+    }
+  },
+  "focus": {
+    "target": "component-library"
+  }
+}

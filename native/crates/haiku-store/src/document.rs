@@ -22,7 +22,12 @@ struct Inner<T: Serialize> {
 impl<T: Serialize> Drop for Inner<T> {
     fn drop(&mut self) {
         let _ = self.wake.send(false);
-        if let Some(worker) = self.worker.get_mut().unwrap().take() {
+        if let Some(worker) = self
+            .worker
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             let _ = worker.join();
         }
     }
@@ -49,7 +54,7 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + Send + 'static> Documen
     pub fn open(path: PathBuf) -> Result<Self, String> {
         let (value, recovery) = match crate::json_file::read(&path) {
             Ok(v) => (v.unwrap_or_default(), None),
-            Err(e) if path.is_file() => {
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData && path.is_file() => {
                 let backup = path.with_extension(format!("json.corrupt-{}", uuid::Uuid::new_v4()));
                 std::fs::rename(&path, &backup).map_err(|e| e.to_string())?;
                 (

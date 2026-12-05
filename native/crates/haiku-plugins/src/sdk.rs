@@ -22,20 +22,20 @@ function makeContext(raw){
   const execute=async()=>{
    const url=new URL(input);for(const [key,value]of Object.entries(options.query||{}))if(value!==undefined)url.searchParams.set(key,String(value));
    const headers=new Headers(defaults.headers);new Headers(options.headers).forEach((v,k)=>headers.set(k,v));
-   if(defaults.cookies){const jar=raw.storage.get(cookieKey)||[];const now=Date.now();const cookies=jar.filter(c=>c.expires>now&&(c.hostOnly?url.hostname===c.domain:url.hostname===c.domain||url.hostname.endsWith('.'+c.domain))&&url.pathname.startsWith(c.path)&&(!c.secure||url.protocol==='https:'));if(cookies.length)headers.set('cookie',cookies.map(c=>c.name+'='+c.value).join('; '));}
+   if(defaults.cookies){const jar=raw.storage.get(cookieKey)||[];const now=Date.now();const matchPath=(p,cp)=>p===cp||p.startsWith(cp.endsWith('/')?cp:cp+'/');const cookies=jar.filter(c=>c.expires>now&&(c.hostOnly?url.hostname===c.domain:url.hostname===c.domain||url.hostname.endsWith('.'+c.domain))&&matchPath(url.pathname,c.path)&&(!c.secure||url.protocol==='https:'));if(cookies.length)headers.set('cookie',cookies.map(c=>c.name+'='+c.value).join('; '));}
    let body=options.body;
    if(options.json!==undefined){body=JSON.stringify(options.json);headers.set('content-type','application/json');}
    if(options.form){body=new URLSearchParams(options.form).toString();headers.set('content-type','application/x-www-form-urlencoded');}
    const start=Date.now();const response=await raw.http(url.toString(),{method,body,headers,timeout:options.timeout??defaults.timeout??15000});
    const safe=new URL(url.toString());safe.username='';safe.password='';for(const key of safe.searchParams.keys())if(/token|cookie|password|secret|api.?key|^t$|^s$|^u$/i.test(key))safe.searchParams.set(key,'[REDACTED]');
    ctx.log.debug({method,url:safe.toString(),status:response.status,elapsedMs:Date.now()-start});
-   if(defaults.cookies){let jar=raw.storage.get(cookieKey)||[];for(const line of response.headers.getSetCookie()){
+   if(defaults.cookies){const setCookies=response.headers.getSetCookie();if(setCookies.length){let jar=raw.storage.get(cookieKey)||[];for(const line of setCookies){
     const parts=line.split(';').map(s=>s.trim()),first=parts.shift(),at=first.indexOf('=');if(at<1)continue;const name=first.slice(0,at),value=first.slice(at+1),attrs=Object.fromEntries(parts.map(s=>{const i=s.indexOf('=');return i<0?[s.toLowerCase(),true]:[s.slice(0,i).toLowerCase(),s.slice(i+1)];}));
     const domain=String(attrs.domain||url.hostname).replace(/^\./,'').toLowerCase();if(url.hostname!==domain&&!url.hostname.endsWith('.'+domain))continue;
     const path=typeof attrs.path==='string'&&attrs.path.startsWith('/')?attrs.path:url.pathname.slice(0,url.pathname.lastIndexOf('/')+1)||'/';
     const expires=attrs['max-age']!==undefined?Date.now()+Number(attrs['max-age'])*1000:attrs.expires?Date.parse(attrs.expires):Number.MAX_SAFE_INTEGER;
     jar=jar.filter(c=>!(c.name===name&&c.domain===domain&&c.path===path));if(expires>Date.now())jar.push({name,value,domain,path,expires,hostOnly:!attrs.domain,secure:!!attrs.secure});
-   }raw.storage.set(cookieKey,jar);}
+   }if(jar.length>200)jar=jar.slice(-200);raw.storage.set(cookieKey,jar);}}
    if(options.throwOnError!==false&&!response.ok){if(response.status===429)throw new RateLimited({status:429,retryAfter:Number(response.headers.get('retry-after')||0)});throw new Upstream({status:response.status,message:'HTTP '+response.status});}
    return response;
   };

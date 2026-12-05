@@ -1,18 +1,17 @@
 import { cleanup, effect, Image, List, platform, reduceMotion, signal, Text, token, View, type JSX, type ListRef, type Point, type ViewRef } from "nsh";
 import { Button as BaseButton, Submenu } from "nsh/base";
 import { isAvailable as desktopAvailable, Menu as DesktopMenu, type MenuItem as DesktopMenuItem } from "nsh/desktop";
-import { PluginService, type Core } from "haiku/native";
+import type { Core } from "haiku/native";
 import type { Collection } from "../state/collections";
 import { focus } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { ContextMenu, Menu, MenuItem, popupItem, Tooltip } from "../ui/Surfaces";
 import { PlaylistEditor } from "./PlaylistEditor";
 
-export type HomeTrack = {
-  source: string; id: string; title: string; cover?: string | null;
-  artists: (string | { name: string })[]; quality?: string[] | null;
-};
-const trackKey = (track: HomeTrack) => PluginService.reference(track.source, "track", track.id);
+import { trackKey, usePlayingKey } from "../state/playback";
+import type { HomeTrack } from "../state/home";
+export type { HomeTrack } from "../state/home";
+
 const pageSize = 6;
 const rowsPerColumn = 3;
 
@@ -24,14 +23,12 @@ export function HomeTracks(props: { core: Core; tracks: HomeTrack[]; active: boo
   const error = signal(""), pending = signal(""), creating = signal<HomeTrack[] | null>(null);
   const liked = signal(new Set(props.core.collections.likedKeys() as string[]));
   const playlists = signal(props.core.collections.list() as Collection[]);
-  const playingKey = (snapshot: any) => snapshot?.current ? trackKey(snapshot.current as HomeTrack) : "";
-  const playing = signal(playingKey(props.core.player.snapshot()));
+  const playing = usePlayingKey(props.core);
   let scroll: ListRef | undefined;
   // The page an arrow press is animating to, so repeated presses advance from it rather than
   // from the page the animation has not reached yet. Any touch on the shelf drops it.
   let goal: number | null = null;
   cleanup(props.core.collections.onLiked(keys => liked.set(new Set(keys as string[]))));
-  cleanup(props.core.player.onState(snapshot => playing.set(playingKey(snapshot))));
   cleanup(props.core.collections.onChange(() => playlists.set(props.core.collections.list() as Collection[])));
   const pages = () => Array.from({ length: Math.ceil(props.tracks.length / pageSize) },
     (_, index) => props.tracks.slice(index * pageSize, (index + 1) * pageSize));

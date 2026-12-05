@@ -17,15 +17,25 @@
       "monochrome": "assets/icon/android-monochrome.png"
     }
   },
+  "android": {
+    "permissions": ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "POST_NOTIFICATIONS", "WAKE_LOCK"],
+    "libraries": ["android/libs/haiku-media.jar"]
+  },
+  "ios": { "infoPlist": { "UIBackgroundModes": ["audio"] } },
   "capabilities": {
     "network": { "hosts": ["*"] },
     "webview": { "hosts": ["*"] },
     "statusBar": true,
     "clipboard": true,
     "picker": true,
+    "share": true,
+    "fs": { "read": ["${dataDir}/outgoing"] },
     "speech": true,
     "openUrl": true,
     "windows": { "overlay": true },
     "application": true
+  },
+  "dependencies": {
+    "nsh-extra": { "version": "^0.8.1", "features": ["share"] }
   }
 }

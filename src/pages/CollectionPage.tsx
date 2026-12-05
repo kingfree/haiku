@@ -56,8 +56,16 @@ export function CollectionPage(props: { core: Core; id: string; active: boolean;
   });
   const liked = props.id === "__liked__";
   const query = () => ({ id: props.id, search: search(), source: filter(), sort: sort() });
-  const source = resource(() => service.query(query()));
-  cleanup(() => { if (source()) void service.releaseQuery(source()!); });
+  let disposed = false;
+  const source = resource(async () => {
+    const handle = await service.query(query());
+    if (disposed) {
+      void service.releaseQuery(handle);
+      return undefined;
+    }
+    return handle;
+  });
+  cleanup(() => { disposed = true; if (source()) void service.releaseQuery(source()!); });
   effect(() => {
     const handle = source(); const value = query();
     if (handle) void service.setQuery(handle, value).catch((e) => error.set(String(e)));

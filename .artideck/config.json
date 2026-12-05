@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "artifacts": {
+    "artboard/settings-layouts": {
+      "visibility": "private",
+      "cloud": {
+        "identitySynced": true,
+        "id": "PTEysZ9z9ZaeKL4Mt2TMt",
+        "url": "https://artideck.dev/a/PTEysZ9z9ZaeKL4Mt2TMt",
+        "publishedAt": "2026-12-02T07:46:53.690Z",
+        "visibility": "private",
+        "fingerprint": "0c59fc52574c85bce19b47ce5e7e4e5a7efd8982d87c594abb144545b2bf7404",
+        "sourceHash": "8a76ba88bc6408ed68c6dbcaeb069abcf6018d6f22156a4b3a8e0dc9afb60b90",
+        "onProfile": false
+      }
+    },
+    "artboard/mobile-discovery": {
+      "visibility": "private",
+      "cloud": {
+        "identitySynced": true,
+        "id": "ygJ99rX1q3b9zTGOemPrQ",
+        "url": "https://artideck.dev/a/ygJ99rX1q3b9zTGOemPrQ",
+        "publishedAt": "2026-12-03T03:11:38.272Z",
+        "visibility": "private",
+        "fingerprint": "fbe5312ee90e5deb2838bd7165fe5b0f7e85950b990315f8f6e6f46a674346fc",
+        "sourceHash": "dd4f06fc3b66c7ede925bfb5032e3abde81846e20b316eb1c3766fd18307c7aa",
+        "onProfile": false
+      }
+    },
+    "artboard/playlist-detail": {
+      "modules": [
+        "playlists"
+      ]
+    },
+    "artboard/mobile-now-playing": {
+      "modules": [
+        "playback"
+      ]
+    }
+  },
+  "space": "personal",
+  "autoPublish": true,
+  "modulesSynced": "add:678cc31dc45cd560915dc24f5d571913a1dfb78fcdb781cb0b8e69ae80fadd77"
+}

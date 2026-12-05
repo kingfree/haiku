@@ -1,0 +1,6 @@
+const $=sel=>document.querySelector(sel);
+const titles={license:'许可证',notices:'第三方声明',rust:'Rust 依赖',iconoir:'Iconoir',undraw:'unDraw'};
+let previous=0,opener;
+function reader(key){const open=Boolean(key);$('#home').hidden=open;$('#reader').hidden=!open;$('#back').hidden=!open;$('#lead').hidden=open;$('#title').textContent=open?titles[key]:'关于';if(open){$('#body').textContent=key==='notices'?aboutText.rust+aboutText.iconoir+aboutText.undraw:aboutText[key];$('#back').focus({preventScroll:true});}else opener?.focus({preventScroll:true});$('main').scrollTop=open?0:previous;}
+for(const link of document.querySelectorAll('[data-doc]'))link.onclick=()=>{opener=link;previous=$('main').scrollTop;reader(link.dataset.doc);};$('#back').onclick=()=>reader(null);
+$('#copy')?.addEventListener('click',async()=>{const version=$('#home').dataset.version;try{await navigator.clipboard.writeText(version);$('#status').textContent='已复制版本号 '+version;}catch{const selection=getSelection(),range=document.createRange();range.selectNodeContents($('.brand p').firstChild);range.setStart($('.brand p').firstChild,3);selection.removeAllRanges();selection.addRange(range);$('#status').textContent='已选中版本号，可手动复制。';}});

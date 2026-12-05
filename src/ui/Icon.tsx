@@ -1,4 +1,7 @@
 import { Image, token } from "nsh";
+import bookmark from "../../assets/icons/bookmark.svg";
+import bookmarkCheck from "../../assets/icons/bookmark-check.svg";
+import more from "../../assets/icons/more-horiz.svg";
 const home = "asset:/ui/icons/home-simple.svg";
 const grid = "asset:/ui/icons/view-grid.svg";
 const radio = "asset:/ui/icons/antenna.svg";
@@ -34,12 +37,12 @@ const sync = "asset:/ui/icons/refresh-double.svg";
 const keyboard = "asset:/ui/icons/key-command.svg";
 const code = "asset:/ui/icons/code-brackets.svg";
 const edit = "asset:/ui/icons/edit-pencil.svg";
-const more = "asset:/ui/icons/more-horiz.svg";
 const trash = "asset:/ui/icons/trash.svg";
 const minus = "asset:/ui/icons/minus.svg";
 const square = "asset:/ui/icons/square.svg";
-const icons = { home, grid, radio, search, music, heart, clock, stats, download, settings, left, right, down, close, warning, plus, check, palette,
-  user, play, pause, skipNext, skipPrev, playlist, captions, folder, plug, sync, keyboard, code, edit, more, trash, minus, square,
+const nowPlaying = "asset:/ui/icons/now-playing.svg";
+const icons = { bookmark, bookmarkCheck, home, grid, radio, search, music, heart, clock, stats, download, settings, left, right, down, close, warning, plus, check, palette,
+  user, play, pause, skipNext, skipPrev, playlist, captions, folder, plug, sync, keyboard, code, edit, more, trash, minus, square, nowPlaying,
   harmonyosDownload, harmonyosHeart, harmonyosHeartFill, harmonyosDotGrid1x2 };
 export type IconName = keyof typeof icons;
 export function Icon(props: {

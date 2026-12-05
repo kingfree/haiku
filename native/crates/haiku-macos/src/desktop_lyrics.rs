@@ -715,16 +715,19 @@ mod imp {
         pub fn set_lines(&self, current: Option<LyricLine>, next: Option<LyricLine>, start:f64, pos:f64, paused:bool) {
             let view = self.view;
             Queue::main().exec_async(move || unsafe {
-                if view == 0 {
-                    return;
+                if view != 0 {
+                    {
+                        let obj = &*(view as *const Object);
+                        let st = state_of(obj);
+                        st.song_pos = pos;
+                        st.pos_at = Instant::now();
+                        st.paused = paused;
+                        st.line_start_pos = start;
+                        st.current = current;
+                        st.next = next;
+                    }
+                    rebuild_all(view as id);
                 }
-                let obj = &*(view as *const Object);
-                let st = state_of(obj);
-                st.song_pos=pos;st.pos_at=Instant::now();st.paused=paused;
-                st.line_start_pos=start;
-                st.current = current;
-                st.next = next;
-                rebuild_all(view as id);
             });
         }
 
@@ -734,11 +737,13 @@ mod imp {
                 if view == 0 {
                     return;
                 }
-                let obj = &*(view as *const Object);
-                let st = state_of(obj);
-                st.song_pos = pos;
-                st.pos_at = Instant::now();
-                st.paused = paused;
+                {
+                    let obj = &*(view as *const Object);
+                    let st = state_of(obj);
+                    st.song_pos = pos;
+                    st.pos_at = Instant::now();
+                    st.paused = paused;
+                }
                 apply_timeline(view as id);
             });
         }
@@ -773,12 +778,15 @@ mod imp {
                 if view == 0 {
                     return;
                 }
-                let obj = &*(view as *const Object);
-                let st = state_of(obj);
-                st.locked = locked;
-                st.hovered = false;
-                st.dragging = false;
-                let _: () = msg_send![st.window as id, setIgnoresMouseEvents: if locked { YES } else { NO }];
+                let window = {
+                    let obj = &*(view as *const Object);
+                    let st = state_of(obj);
+                    st.locked = locked;
+                    st.hovered = false;
+                    st.dragging = false;
+                    st.window as id
+                };
+                let _: () = msg_send![window, setIgnoresMouseEvents: if locked { YES } else { NO }];
                 update_buttons(view as id);
                 update_hover_timer(view as id);
             });
@@ -1170,10 +1178,17 @@ mod imp {
     // ---------- 命中 / 追踪 ----------
 
     unsafe fn set_hovered(view: id, hovered: bool) {
-        let st = state_of(&*view);
-        let hovered = hovered && st.visible;
-        if st.hovered != hovered {
-            st.hovered = hovered;
+        let changed = {
+            let st = state_of(&*view);
+            let hovered = hovered && st.visible;
+            if st.hovered != hovered {
+                st.hovered = hovered;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
             update_buttons(view);
         }
     }
@@ -1368,43 +1383,45 @@ mod imp {
     }
 
     unsafe fn update_buttons(view: id) {
-        let st = state_of(&*view);
-        let show = !st.locked && st.hovered;
-        let bounds: NSRect = msg_send![view, bounds];
-        begin_tx();
-        let _: () =
-            msg_send![st.toolbar, setFrame: toolbar_rect(bounds.size.width, bounds.size.height)];
-        let _: () = msg_send![st.toolbar, setHidden: if show { NO } else { YES }];
-        for (tag, button, _) in controls(st) {
-            set_btn_frame(
-                button,
-                button_rect(tag, bounds.size.width, bounds.size.height),
+        {
+            let st = state_of(&*view);
+            let show = !st.locked && st.hovered;
+            let bounds: NSRect = msg_send![view, bounds];
+            begin_tx();
+            let _: () =
+                msg_send![st.toolbar, setFrame: toolbar_rect(bounds.size.width, bounds.size.height)];
+            let _: () = msg_send![st.toolbar, setHidden: if show { NO } else { YES }];
+            for (tag, button, _) in controls(st) {
+                set_btn_frame(
+                    button,
+                    button_rect(tag, bounds.size.width, bounds.size.height),
+                );
+                set_btn_visible(button, show);
+            }
+            set_button_symbol(
+                st.btn_play,
+                if st.playing {
+                    "pause.fill"
+                } else {
+                    "play.fill"
+                },
             );
-            set_btn_visible(button, show);
+            set_button_symbol(
+                st.btn_like,
+                if st.favorite { "heart.fill" } else { "heart" },
+            );
+            set_button_label(st.btn_play, if st.playing { "暂停" } else { "播放" });
+            set_button_label(
+                st.btn_like,
+                if st.favorite {
+                    "取消收藏"
+                } else {
+                    "收藏"
+                },
+            );
+            let _: () = msg_send![st.btn_like, setContentTintColor: if st.favorite { color(1.0, 0.48, 0.52, 1.0) } else { color(1.0, 1.0, 1.0, 0.95) }];
+            commit_tx();
         }
-        set_button_symbol(
-            st.btn_play,
-            if st.playing {
-                "pause.fill"
-            } else {
-                "play.fill"
-            },
-        );
-        set_button_symbol(
-            st.btn_like,
-            if st.favorite { "heart.fill" } else { "heart" },
-        );
-        set_button_label(st.btn_play, if st.playing { "暂停" } else { "播放" });
-        set_button_label(
-            st.btn_like,
-            if st.favorite {
-                "取消收藏"
-            } else {
-                "收藏"
-            },
-        );
-        let _: () = msg_send![st.btn_like, setContentTintColor: if st.favorite { color(1.0, 0.48, 0.52, 1.0) } else { color(1.0, 1.0, 1.0, 0.95) }];
-        commit_tx();
         update_unlock_panel(view);
     }
 
@@ -1494,67 +1511,69 @@ mod imp {
         // Resizing can re-enter AppKit tracking callbacks. Finish reading the old
         // state before that call, then reacquire it for the layer rebuild.
         resize_window_height(st.window as id, layout.height);
-        let st = state_of(&*view);
-        let _: () = msg_send![st.glass, setFrame: rect(0.0, 0.0, width, layout.box_height)];
-        begin_tx();
-        // Drop raw layer references before removing the owning tree.
-        st.current_clip = nil;
-        st.scroll_layers.clear();
-        st.word_x.clear();
-        st.current_height = 0.0;
-        let subs: id = msg_send![st.text_host, sublayers];
-        if subs != nil {
-            let count: usize = msg_send![subs, count];
-            for i in (0..count).rev() {
-                let layer: id = msg_send![subs, objectAtIndex: i];
-                let _: () = msg_send![layer, removeAllAnimations];
-                let _: () = msg_send![layer, removeFromSuperlayer];
+        {
+            let st = state_of(&*view);
+            let _: () = msg_send![st.glass, setFrame: rect(0.0, 0.0, width, layout.box_height)];
+            begin_tx();
+            // Drop raw layer references before removing the owning tree.
+            st.current_clip = nil;
+            st.scroll_layers.clear();
+            st.word_x.clear();
+            st.current_height = 0.0;
+            let subs: id = msg_send![st.text_host, sublayers];
+            if subs != nil {
+                let count: usize = msg_send![subs, count];
+                for i in (0..count).rev() {
+                    let layer: id = msg_send![subs, objectAtIndex: i];
+                    let _: () = msg_send![layer, removeAllAnimations];
+                    let _: () = msg_send![layer, removeFromSuperlayer];
+                }
             }
-        }
-        for row in &layout.rows {
-            let viewport: id = msg_send![class!(CALayer), layer];
-            // Extra vertical padding keeps the text shadow away from the clip edge.
-            let _: () = msg_send![viewport, setFrame: rect(row.x, row.y - 3.0, row.viewport_width, row.height + 6.0)];
-            let _: () = msg_send![viewport, setMasksToBounds: if row.width > row.viewport_width + 0.5 { YES } else { NO }];
-            let _: () = msg_send![st.text_host, addSublayer: viewport];
-            let content: id = msg_send![class!(CALayer), layer];
-            let _: () = msg_send![content, setAnchorPoint: NSPoint::new(0.0, 0.0)];
-            let _: () = msg_send![content, setPosition: NSPoint::new(0.0, 3.0)];
-            let _: () = msg_send![content, setBounds: rect(0.0, 0.0, row.width, row.height)];
-            let _: () = msg_send![viewport, addSublayer: content];
-            let font = selected_font(
-                &st.style.font_family,
-                &st.style.font_name,
-                row.font_size,
-                st.style.font_weight,
-            );
-            if row.kind == LineKind::Current {
-                build_current_line(st, content, &row.text, font, row.font_size, scale);
-            } else {
-                let layer = text_layer(
-                    &row.text,
-                    font,
-                    text_color(st),
-                    st.style.outline,
-                    st.style.shadow,
-                    &halo_for(st, row.font_size),
-                    0.0,
-                    0.0,
-                    scale,
+            for row in &layout.rows {
+                let viewport: id = msg_send![class!(CALayer), layer];
+                // Extra vertical padding keeps the text shadow away from the clip edge.
+                let _: () = msg_send![viewport, setFrame: rect(row.x, row.y - 3.0, row.viewport_width, row.height + 6.0)];
+                let _: () = msg_send![viewport, setMasksToBounds: if row.width > row.viewport_width + 0.5 { YES } else { NO }];
+                let _: () = msg_send![st.text_host, addSublayer: viewport];
+                let content: id = msg_send![class!(CALayer), layer];
+                let _: () = msg_send![content, setAnchorPoint: NSPoint::new(0.0, 0.0)];
+                let _: () = msg_send![content, setPosition: NSPoint::new(0.0, 3.0)];
+                let _: () = msg_send![content, setBounds: rect(0.0, 0.0, row.width, row.height)];
+                let _: () = msg_send![viewport, addSublayer: content];
+                let font = selected_font(
+                    &st.style.font_family,
+                    &st.style.font_name,
+                    row.font_size,
+                    st.style.font_weight,
                 );
-                let _: () = msg_send![content, addSublayer: layer];
+                if row.kind == LineKind::Current {
+                    build_current_line(st, content, &row.text, font, row.font_size, scale);
+                } else {
+                    let layer = text_layer(
+                        &row.text,
+                        font,
+                        text_color(st),
+                        st.style.outline,
+                        st.style.shadow,
+                        &halo_for(st, row.font_size),
+                        0.0,
+                        0.0,
+                        scale,
+                    );
+                    let _: () = msg_send![content, addSublayer: layer];
+                }
+                let overflow = (row.width - row.viewport_width).max(0.0);
+                if overflow > 0.5 {
+                    st.scroll_layers.push(ScrollLayer {
+                        layer: content,
+                        overflow,
+                        kind: row.kind,
+                    });
+                }
             }
-            let overflow = (row.width - row.viewport_width).max(0.0);
-            if overflow > 0.5 {
-                st.scroll_layers.push(ScrollLayer {
-                    layer: content,
-                    overflow,
-                    kind: row.kind,
-                });
-            }
+            st.rows = layout.rows;
+            commit_tx();
         }
-        st.rows = layout.rows;
-        commit_tx();
         update_buttons(view);
         apply_timeline(view);
     }
@@ -2341,6 +2360,7 @@ mod imp {
             owner: view
             userInfo: nil];
         let _: () = msg_send![view, addTrackingArea: area];
+        let _: () = msg_send![area, release];
     }
 }
 

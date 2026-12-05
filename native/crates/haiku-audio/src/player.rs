@@ -84,8 +84,8 @@ pub struct DecodedStream {
     pub duration_secs: Option<f64>,
     /// 流在压缩数据层实际从此位置开始解码。播放线程用它校正 rodio 从 0 起算的位置。
     start_secs: f64,
-    /// 当前流的共享缓冲句柄，供播放线程每 tick 读缓冲进度。
-    shared: Arc<SharedStream>,
+    /// 当前流的共享缓冲句柄（仅网络流存在；本地完整文件为 `None`，缓冲进度恒 1.0）。
+    shared: Option<Arc<SharedStream>>,
     /// PCM 环。播放线程据此按需构造 `RingSource`——输出重绑时换一个新的 source 接到
     /// **同一个环**上，下载与解码完全不受影响。
     ring: Arc<Ring>,
@@ -156,7 +156,12 @@ impl DecodedStream {
             }
         } else {
             AudioSourceHandle::SharedStream {
-                tap: SharedStreamTap(self.shared.clone()),
+                tap: SharedStreamTap(
+                    self.shared
+                        .as_ref()
+                        .expect("network stream must hold SharedStream")
+                        .clone(),
+                ),
                 generation: self.generation,
             }
         }
@@ -273,15 +278,85 @@ impl SessionSender {
     }
 }
 
-/// 播放器句柄：克隆/持有命令发送端 + 当前播放位置（毫秒）。
+/// 单调递增的播放时钟：硬件采样块约每 46ms 推进一次，期间按 `Instant` 外推，
+/// 使歌词逐字高亮能以屏幕原生刷新率（60/90/120 Hz）平滑推进而非每 150ms 跳变。
+struct PlaybackClock {
+    epoch: Instant,
+    pos_ms: AtomicU64,
+    anchor_ns: AtomicU64,
+    running: AtomicBool,
+}
+
+impl PlaybackClock {
+    fn new() -> Self {
+        Self {
+            epoch: Instant::now(),
+            pos_ms: AtomicU64::new(0),
+            anchor_ns: AtomicU64::new(0),
+            running: AtomicBool::new(false),
+        }
+    }
+
+    fn raw_ms(&self) -> u64 {
+        self.pos_ms.load(Ordering::Relaxed)
+    }
+
+    fn reset(&self, ms: u64, running: bool) {
+        self.pos_ms.store(ms, Ordering::Relaxed);
+        self.anchor_ns
+            .store(self.epoch.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        self.running.store(running, Ordering::Release);
+    }
+
+    fn set_running(&self, running: bool) {
+        let was = self.running.swap(running, Ordering::AcqRel);
+        if was != running {
+            let now_ns = self.epoch.elapsed().as_nanos() as u64;
+            if !running {
+                let frozen_ms = (self.position_from(now_ns, true) * 1000.0) as u64;
+                self.pos_ms.store(frozen_ms, Ordering::Relaxed);
+            }
+            self.anchor_ns.store(now_ns, Ordering::Relaxed);
+        }
+    }
+
+    /// 仅在硬件推进新采样块或运行态切换时重锚，避免采样块间外推回跳。
+    fn sync_sample(&self, ms: u64, running: bool) {
+        let now_ns = self.epoch.elapsed().as_nanos() as u64;
+        let prev_ms = self.pos_ms.load(Ordering::Relaxed);
+        let was_running = self.running.load(Ordering::Acquire);
+        if ms != prev_ms || !running || !was_running {
+            self.pos_ms.store(ms, Ordering::Relaxed);
+            self.anchor_ns.store(now_ns, Ordering::Relaxed);
+            self.running.store(running, Ordering::Release);
+        }
+    }
+
+    fn position_from(&self, now_ns: u64, running: bool) -> f64 {
+        let base = self.pos_ms.load(Ordering::Relaxed) as f64 / 1000.0;
+        if !running {
+            return base;
+        }
+        let anchor = self.anchor_ns.load(Ordering::Relaxed);
+        // 外推上限 150ms：覆盖采样块间隔与 50ms 轮询，又避免停摆时跑飞。
+        let delta = (now_ns.saturating_sub(anchor) as f64 / 1_000_000_000.0).min(0.15);
+        base + delta
+    }
+
+    fn position_secs(&self) -> f64 {
+        let running = self.running.load(Ordering::Acquire);
+        self.position_from(self.epoch.elapsed().as_nanos() as u64, running)
+    }
+}
+
+/// 播放器句柄：克隆/持有命令发送端 + 播放时钟。
 #[derive(Clone)]
 pub struct PlayerHandle {
     generation: Arc<AtomicU64>,
     pub snapshot: Arc<Mutex<()>>,
     tx: Sender<PlayerCmd>,
-    /// 当前曲目已播放位置（毫秒），由播放线程每 tick 用 `Sink::get_pos()` 刷新；
-    /// Play/Stop 时清零。供歌词同步读取。
-    pos_ms: Arc<AtomicU64>,
+    /// 当前曲目播放时钟（锚点 + 单调外推），供歌词逐字与进度条高帧率读取。
+    clock: Arc<PlaybackClock>,
     /// 当前曲目缓冲进度（0..=1 的 f64，按位存进 `AtomicU64`，模式同 `pos_ms`）。
     /// 播放线程每 tick 用当前流的 `SharedStream::buffered_fraction()` 刷新；Play/Stop 时清零。
     buffered: Arc<AtomicU64>,
@@ -301,7 +376,7 @@ impl PlayerHandle {
     }
     /// 当前播放位置（秒）。无活跃曲目时为 0。
     pub fn position_secs(&self) -> f64 {
-        self.pos_ms.load(Ordering::Relaxed) as f64 / 1000.0
+        self.clock.position_secs()
     }
 
     /// 当前曲目缓冲进度（0..=1）。无活跃曲目时为 0。
@@ -383,12 +458,12 @@ pub fn spawn(tx_events: UnboundedSender<SessionEvent>) -> PlayerHandle {
         generation: generation.clone(),
     };
     let (tx, rx) = std::sync::mpsc::channel::<PlayerCmd>();
-    let pos_ms = Arc::new(AtomicU64::new(0));
+    let clock = Arc::new(PlaybackClock::new());
     let buffered = Arc::new(AtomicU64::new(0));
     let duration_secs = Arc::new(AtomicU64::new(0.0f64.to_bits()));
     let buffering = Arc::new(AtomicBool::new(false));
     let current_loudness: Arc<Mutex<Option<Arc<TrackLoudness>>>> = Arc::new(Mutex::new(None));
-    let pos_for_thread = pos_ms.clone();
+    let clock_for_thread = clock.clone();
     let buffered_for_thread = buffered.clone();
     let duration_for_thread = duration_secs.clone();
     let buffering_for_thread = buffering.clone();
@@ -399,7 +474,7 @@ pub fn spawn(tx_events: UnboundedSender<SessionEvent>) -> PlayerHandle {
         run(
             rx,
             events,
-            pos_for_thread,
+            clock_for_thread,
             buffered_for_thread,
             duration_for_thread,
             buffering_for_thread,
@@ -411,7 +486,7 @@ pub fn spawn(tx_events: UnboundedSender<SessionEvent>) -> PlayerHandle {
         snapshot,
         generation,
         tx,
-        pos_ms,
+        clock,
         buffered,
         duration_secs,
         buffering,
@@ -423,7 +498,7 @@ pub fn spawn(tx_events: UnboundedSender<SessionEvent>) -> PlayerHandle {
 /// 因此只有 Stop / 切歌 / 退出才会拆流水线，重绑输出不会。
 struct CurrentTrack {
     generation: u64,
-    shared: Arc<SharedStream>,
+    shared: Option<Arc<SharedStream>>,
     ring: Arc<Ring>,
     channels: u16,
     sample_rate: u32,
@@ -767,7 +842,7 @@ fn rebind_output(
     paused: bool,
     volume: f32,
     effects: &Arc<EffectsConfig>,
-    pos_ms: &Arc<AtomicU64>,
+    clock: &Arc<PlaybackClock>,
     notices: &Sender<OutputNotice>,
     events: &SessionSender,
 ) -> bool {
@@ -778,7 +853,7 @@ fn rebind_output(
         *active = false;
         return true;
     };
-    let resume_ms = pos_ms.load(Ordering::Relaxed);
+    let resume_ms = clock.raw_ms();
     // 静音账随旧 Sink 一起作废：`resume_ms` 已经是扣过静音的位置，而新 Sink 的
     // `get_pos()` 从 0 起算，不清零就会把同一段静音扣第二遍（位置倒退）。
     cur.ring.reset_silence();
@@ -808,7 +883,7 @@ fn rebind_output(
             *active = true;
             // 新 Sink 的 get_pos() 从 0 起算，故把绝对位置整体放进基准。
             *position_base_ms = resume_ms;
-            pos_ms.store(resume_ms, Ordering::Relaxed);
+            clock.reset(resume_ms, !paused && !cur.ring.is_buffering());
             true
         }
         Err(e) => {
@@ -824,7 +899,7 @@ fn rebind_output(
 fn run(
     rx: Receiver<PlayerCmd>,
     events: SessionSender,
-    pos_ms: Arc<AtomicU64>,
+    clock: Arc<PlaybackClock>,
     buffered: Arc<AtomicU64>,
     duration_secs: Arc<AtomicU64>,
     buffering: Arc<AtomicBool>,
@@ -852,7 +927,12 @@ fn run(
     let mut last_pos_at = Instant::now();
 
     loop {
-        let command = rx.recv_timeout(Duration::from_millis(150));
+        let poll = if active && !paused {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_millis(150)
+        };
+        let command = rx.recv_timeout(poll);
         let _snapshot_guard = events.snapshot.lock().unwrap();
         match command {
             Ok(PlayerCmd::Play(stream)) => {
@@ -934,7 +1014,7 @@ fn run(
                 sink = Some(fresh);
                 active = true;
                 position_base_ms = (start_secs.max(0.0) * 1000.0) as u64;
-                pos_ms.store(position_base_ms, Ordering::Relaxed);
+                clock.reset(position_base_ms, true);
                 buffered.store(0.0f64.to_bits(), Ordering::Relaxed);
                 duration_secs.store(
                     stream_duration.unwrap_or(0.0).to_bits(),
@@ -974,7 +1054,7 @@ fn run(
                 let can_append = current.as_ref().is_some_and(|cur| {
                     cur.channels == track.channels
                         && cur.sample_rate == track.sample_rate
-                        && cur.shared.is_complete()
+                        && cur.shared.as_ref().is_none_or(|s| s.is_complete())
                 });
                 if can_append {
                     if let Some(s) = &sink {
@@ -1030,7 +1110,7 @@ fn run(
                     current = Some(pending.track);
                     media_cache::promote_next_pinned();
                     position_base_ms = 0;
-                    pos_ms.store(0, Ordering::Relaxed);
+                    clock.reset(0, !paused);
                     buffered.store(0.0f64.to_bits(), Ordering::Relaxed);
                     duration_secs.store(next_duration.to_bits(), Ordering::Relaxed);
                     if let Some(cur) = &current {
@@ -1053,6 +1133,7 @@ fn run(
                     thread::sleep(FADE_SLEEP);
                 }
                 paused = true;
+                clock.set_running(false);
                 if let Some(cur) = &current {
                     cur.ring.set_paused(true);
                 }
@@ -1075,6 +1156,11 @@ fn run(
                             "音频输出流被系统断开（暂停期间）".to_string(),
                         ));
                     }
+                    if let Some(pending) = &next {
+                        if pending.appended {
+                            pending.track.ring.retire_sources();
+                        }
+                    }
                     let ok = rebind_output(
                         &mut output,
                         &mut sink,
@@ -1086,7 +1172,7 @@ fn run(
                         false,
                         volume,
                         &effects,
-                        &pos_ms,
+                        &clock,
                         &notices,
                         &events,
                     );
@@ -1119,7 +1205,8 @@ fn run(
                 if let Some(s) = &sink {
                     s.play();
                 }
-                last_pos_ms = pos_ms.load(Ordering::Relaxed);
+                last_pos_ms = clock.raw_ms();
+                clock.set_running(active && current.as_ref().is_none_or(|c| !c.ring.is_buffering()));
                 last_pos_at = Instant::now();
                 // 开闸放在 play() 之后：闸门是逐样本推进的，先开闸再恢复会让淡入的头几毫秒
                 // 空转在暂停态里，恢复瞬间反而是满幅。
@@ -1141,7 +1228,7 @@ fn run(
                 active = false;
                 paused = false;
                 position_base_ms = 0;
-                pos_ms.store(0, Ordering::Relaxed);
+                clock.reset(0, false);
                 buffered.store(0.0f64.to_bits(), Ordering::Relaxed);
                 duration_secs.store(0.0f64.to_bits(), Ordering::Relaxed);
                 buffering.store(false, Ordering::Relaxed);
@@ -1166,7 +1253,7 @@ fn run(
                     paused,
                     volume,
                     &effects,
-                    &pos_ms,
+                    &clock,
                     &notices,
                     &events,
                 );
@@ -1183,18 +1270,21 @@ fn run(
                         }
                     }
                 }
-                last_pos_ms = pos_ms.load(Ordering::Relaxed);
+                last_pos_ms = clock.raw_ms();
                 last_pos_at = Instant::now();
             }
             Ok(PlayerCmd::Seek(secs)) => {
-                if active {
+                if active && secs.is_finite() {
                     if let Some(s) = &sink {
+                        let target = secs.max(0.0);
                         // rodio 把 try_seek 转发到 RingSource::try_seek（冲刷环 + 通知解码线程
                         // seek），成功后内部 TrackPosition 会把计时基准设为 secs，故 get_pos()
                         // 随即从 secs 起算——下方刷新逻辑无需特判。先即时同步一次位置。
-                        if s.try_seek(Duration::from_secs_f64(secs.max(0.0))).is_ok() {
+                        if s.try_seek(Duration::from_secs_f64(target)).is_ok() {
                             position_base_ms = 0;
-                            pos_ms.store((secs.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
+                            let ms = (target * 1000.0) as u64;
+                            clock.reset(ms, !paused);
+                            last_pos_ms = ms;
                         }
                     }
                 }
@@ -1241,7 +1331,7 @@ fn run(
                 if !pending.appended
                     && cur.channels == pending.track.channels
                     && cur.sample_rate == pending.track.sample_rate
-                    && cur.shared.is_complete()
+                    && cur.shared.as_ref().is_none_or(|s| s.is_complete())
                 {
                     s.append(new_source(
                         &pending.track.ring,
@@ -1258,10 +1348,15 @@ fn run(
                 // 静音要扣掉，否则「没声音但进度条照走」，缓冲结束后歌词全是错位的。
                 let played = (s.get_pos().as_millis() as u64).saturating_sub(cur.silence_ms());
                 let pos = position_base_ms.saturating_add(played);
-                pos_ms.store(pos, Ordering::Relaxed);
-                // 刷新缓冲进度（供进度条缓冲层）。done 后恒 1.0。
-                buffered.store(cur.shared.buffered_fraction().to_bits(), Ordering::Relaxed);
-                buffering.store(cur.ring.is_buffering(), Ordering::Relaxed);
+                let is_buf = cur.ring.is_buffering();
+                clock.sync_sample(pos, !paused && !is_buf);
+                // 刷新缓冲进度（供进度条缓冲层）。done 或本地文件后恒 1.0。
+                let frac = cur
+                    .shared
+                    .as_ref()
+                    .map_or(1.0_f64, |s| s.buffered_fraction());
+                buffered.store(frac.to_bits(), Ordering::Relaxed);
+                buffering.store(is_buf, Ordering::Relaxed);
                 if pos != last_pos_ms {
                     last_pos_ms = pos;
                     last_pos_at = Instant::now();
@@ -1287,6 +1382,7 @@ fn run(
                         }
                         active = false;
                         current = None;
+                        clock.reset(0, false);
                         duration_secs.store(0.0f64.to_bits(), Ordering::Relaxed);
                         buffering.store(false, Ordering::Relaxed);
                         let _ = events.send(PlayerEvent::Error(failure));
@@ -1319,7 +1415,7 @@ fn run(
                         current = Some(pending.track);
                         media_cache::promote_next_pinned();
                         position_base_ms = 0;
-                        pos_ms.store(0, Ordering::Relaxed);
+                        clock.reset(0, !paused);
                         buffered.store(0.0f64.to_bits(), Ordering::Relaxed);
                         duration_secs.store(next_duration.to_bits(), Ordering::Relaxed);
                         buffering.store(false, Ordering::Relaxed);
@@ -1334,6 +1430,7 @@ fn run(
                     } else {
                         active = false;
                         current = None;
+                        clock.set_running(false);
                         duration_secs.store(0.0f64.to_bits(), Ordering::Relaxed);
                         buffering.store(false, Ordering::Relaxed);
                         let _ = events.send(PlayerEvent::Finished);
@@ -1361,6 +1458,11 @@ fn run(
                 if had_track {
                     let _ = events.send(PlayerEvent::OutputLost(reason));
                 }
+                if let Some(pending) = &next {
+                    if pending.appended {
+                        pending.track.ring.retire_sources();
+                    }
+                }
                 let ok = rebind_output(
                     &mut output,
                     &mut sink,
@@ -1370,7 +1472,7 @@ fn run(
                     paused,
                     volume,
                     &effects,
-                    &pos_ms,
+                    &clock,
                     &notices,
                     &events,
                 );
@@ -1398,13 +1500,14 @@ fn run(
                 sink = None;
                 output = None;
                 active = false;
+                clock.set_running(false);
                 if had_track {
                     let _ = events.send(PlayerEvent::Error(PlayerFailure::output(format!(
                         "音频输出反复断开，已停止自动重开：{reason}"
                     ))));
                 }
             }
-            last_pos_ms = pos_ms.load(Ordering::Relaxed);
+            last_pos_ms = clock.raw_ms();
             last_pos_at = Instant::now();
         }
     }
@@ -1518,18 +1621,25 @@ impl SharedStream {
     ) -> Result<Arc<Self>> {
         // 有 cache_key 且缓存可用时：前缀落到 media_cache 的 `.part`（可续传）。
         // 否则匿名临时文件（tempfile 语义，句柄 drop / 进程退出自动回收）。
+        let temporary_file = || {
+            #[cfg(target_os = "android")]
+            let file = tempfile::tempfile_in(media_cache::root_path().expect("Core configured the media directory"));
+            #[cfg(not(target_os = "android"))]
+            let file = tempfile::tempfile();
+            file.context("创建临时缓存文件失败")
+        };
         let (prefix_file, prefix_len, cache_key) = if let Some(key) = cache_key.as_ref() {
             match media_cache::open_part_writer(key) {
                 Ok((f, size, _path)) => (f, size, Some(key.clone())),
                 Err(_) => (
-                    tempfile::tempfile().context("创建临时缓存文件失败")?,
+                    temporary_file()?,
                     0,
                     None,
                 ),
             }
         } else {
             (
-                tempfile::tempfile().context("创建临时缓存文件失败")?,
+                temporary_file()?,
                 0,
                 None,
             )
@@ -2280,16 +2390,20 @@ fn terminal_player_event(ring: &Ring) -> PlayerEvent {
 /// 取消守卫：`RingSource` 被 drop（切歌/退出）时，取消解码线程、下载缓冲与下载任务，
 /// 防止解码线程在背压上永久阻塞、下载继续空跑。
 struct StreamGuard {
-    shared: Arc<SharedStream>,
+    shared: Option<Arc<SharedStream>>,
     ring: Arc<Ring>,
-    dl: tokio::task::AbortHandle,
+    dl: Option<tokio::task::AbortHandle>,
 }
 
 impl Drop for StreamGuard {
     fn drop(&mut self) {
-        self.shared.cancel();
+        if let Some(shared) = &self.shared {
+            shared.cancel();
+        }
         self.ring.cancel();
-        self.dl.abort();
+        if let Some(dl) = &self.dl {
+            dl.abort();
+        }
     }
 }
 
@@ -2425,6 +2539,13 @@ pub async fn open_stream(
     let (head_tx, head_rx) = oneshot::channel();
     let dl = tokio::spawn(download_task(shared.clone(), head_tx));
     let dl_abort = dl.abort_handle();
+    // 提前构造取消守卫：若本异步函数在 await 期间被上层 abort（快切歌），
+    // drop 时立刻取消下载、唤醒解码线程并回收临时文件，防止线程与 FD 泄漏。
+    let guard = StreamGuard {
+        shared: Some(shared.clone()),
+        ring: ring.clone(),
+        dl: Some(dl_abort),
+    };
 
     // 探测格式 + 解码首包（拿到 channels/sample_rate），并在内部 spawn 解码线程。
     // 与下载侧的响应头结果一起等：两者本就并发，`join!` 不引入额外延迟。
@@ -2439,7 +2560,7 @@ pub async fn open_stream(
     let spec = spec.context("解码准备任务异常")?;
 
     // 地址本身不可用（403 / 续传被拒 / 连不上）时必须向上报错，即使 `prepare_decode`
-    // 靠残留 `.part` 前缀解出了首包——否则 Dart 侧会当作起播成功，不再尝试下一候选地址，
+    // 靠残留 `.part` 前缀解出了首包——否则上层会当作起播成功，不再尝试下一候选地址，
     // 而这个错误会等到解码读过前缀末尾才以播放中的 error 事件冒出来。
     let head_failed = match head {
         Ok(Ok(())) => None,
@@ -2450,17 +2571,13 @@ pub async fn open_stream(
 
     let (channels, sample_rate, duration_secs) = match (spec, head_failed) {
         (_, Some(msg)) => {
-            shared.cancel();
-            ring.cancel();
-            dl_abort.abort();
+            drop(guard);
             return Err(anyhow!(msg));
         }
         (Ok(s), None) => s,
         (Err(e), None) => {
             // 准备失败（坏音频/下载错误）：取消下载与缓冲，向上报错以便尝试下一候选地址。
-            shared.cancel();
-            ring.cancel();
-            dl_abort.abort();
+            drop(guard);
             // 容器/编码根本解不了时把缓存对象删掉。局域网上 5MB 往往在探测失败前就下完并
             // finalize 了，留着的话下次播放会命中缓存 → 本地解码再失败一次 → 回落网络又下
             // 一遍，每次播放白跑一轮（2026-08-11 实测）。下载失败不走这里：`.part` 前缀要
@@ -2480,12 +2597,8 @@ pub async fn open_stream(
         sample_rate,
         duration_secs,
         start_secs,
-        guard: StreamGuard {
-            shared: shared.clone(),
-            ring: ring.clone(),
-            dl: dl_abort,
-        },
-        shared,
+        guard,
+        shared: Some(shared),
         ring,
         loudness,
         local_path: None,
@@ -2504,6 +2617,11 @@ pub async fn open_local(
     }
     let ring = Ring::new_local(RING_CAP_SAMPLES);
     let loudness = Arc::new(TrackLoudness::new(loudness_settings, loudness_key));
+    let guard = StreamGuard {
+        shared: None,
+        ring: ring.clone(),
+        dl: None,
+    };
     let spec = {
         let ring = ring.clone();
         let path = path.clone();
@@ -2513,34 +2631,14 @@ pub async fn open_local(
             .context("本地解码准备任务异常")??
     };
     let (channels, sample_rate, duration_secs) = spec;
-    // 本地完整文件：构造一个「已 done」的 SharedStream 占位供缓冲进度恒 1.0。
-    // 使用空 URL 的假共享流会很重；这里用内存空前缀 + done 标记的轻量路径：
-    // 直接 tempfile + finish。
-    let shared = SharedStream::new(
-        reqwest::Client::new(),
-        String::new(),
-        Vec::new(),
-        tokio::runtime::Handle::current(),
-        None,
-    )?;
-    {
-        let mut g = shared.inner.lock().unwrap();
-        g.done = true;
-        g.total_len = Some(0);
-    }
     Ok(DecodedStream {
         generation: 0,
         channels,
         sample_rate,
         duration_secs,
         start_secs: 0.0,
-        guard: StreamGuard {
-            shared: shared.clone(),
-            ring: ring.clone(),
-            // 无下载任务：造一个立刻结束的 abort handle
-            dl: tokio::spawn(async {}).abort_handle(),
-        },
-        shared,
+        guard,
+        shared: None,
         ring,
         loudness,
         local_path: Some(path_buf),
@@ -2862,16 +2960,39 @@ async fn download_once(
     if !status.is_success() {
         fail_head!(format!("CDN 返回 {status}"));
     }
+    // 206 续传必须校验 Content-Range 起点等于 resume_from，防止异常服务端忽略起点拼坏文件。
+    let mut parsed_total: Option<u64> = None;
+    if let Some(cr) = resp.headers().get(reqwest::header::CONTENT_RANGE) {
+        if let Ok(s) = cr.to_str() {
+            if let Some(rest) = s.trim().strip_prefix("bytes ") {
+                if let Some((range, total)) = rest.split_once('/') {
+                    let start = range.split_once('-').and_then(|(a, _)| a.parse::<u64>().ok());
+                    if resume_from > 0 && start != Some(resume_from) {
+                        if first {
+                            if let Some(key) = shared.cache_key.clone() {
+                                media_cache::remove(&key);
+                            }
+                        }
+                        fail_head!("服务器返回的分段起点不匹配，请重试".into());
+                    }
+                    parsed_total = total.parse::<u64>().ok();
+                }
+            }
+        }
+    } else if resume_from > 0 && status.as_u16() == 206 {
+        if first {
+            if let Some(key) = shared.cache_key.clone() {
+                media_cache::remove(&key);
+            }
+        }
+        fail_head!("服务器返回 206 但缺少 Content-Range，请重试".into());
+    }
     if let Some(tx) = head_tx.take() {
         let _ = tx.send(Ok(()));
     }
     // 总长：206 时 Content-Range: bytes a-b/total；200 时 Content-Length。
-    if let Some(cr) = resp.headers().get(reqwest::header::CONTENT_RANGE) {
-        if let Ok(s) = cr.to_str() {
-            if let Some(total) = s.rsplit('/').next().and_then(|t| t.parse::<u64>().ok()) {
-                shared.set_total_len(total);
-            }
-        }
+    if let Some(total) = parsed_total {
+        shared.set_total_len(total);
     } else if let Some(len) = resp.content_length() {
         if resume_from == 0 {
             shared.set_total_len(len);

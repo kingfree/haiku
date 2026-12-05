@@ -87,6 +87,7 @@ impl Addresses {
                         media_cache::touch(&key);
                         return Ok(());
                     }
+                    Err(e) if e.code == ErrorCode::Cancelled => return Err(e),
                     Err(_) => media_cache::remove(&key),
                 }
             }

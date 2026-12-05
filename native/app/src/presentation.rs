@@ -1,17 +1,17 @@
 //! Engine-owned local presentation. Async reads are cancelled by effect owners;
 //! request versions also reject late blocking completions.
-use crate::core::CoreBridge;
+use crate::{core::CoreBridge, mobile_poster::CoverTextures, player_theme::PlayerPalette};
 use base64::Engine;
 use haiku_library::service::Library;
 use haiku_lyrics::{Cursor, Lyrics};
 use haiku_model::Track;
-use haiku_palette::{CoverTheme, RequestVersion};
+use haiku_palette::RequestVersion;
 use nsh_core::prelude::*;
 use std::{cell::RefCell, collections::VecDeque, io::Read, rc::Rc, sync::Arc};
 
 #[derive(Clone)]
 struct Cover {
-    theme: CoverTheme,
+    theme: PlayerPalette,
     uri: String,
     path: String,
 }
@@ -19,7 +19,7 @@ struct Cover {
 struct TrackCover {
     identity: String,
     key: String,
-    theme: CoverTheme,
+    theme: PlayerPalette,
 }
 
 pub(crate) struct Presentation {
@@ -27,6 +27,7 @@ pub(crate) struct Presentation {
     pub bridge: Rc<CoreBridge>,
     pub track: Signal<Option<Track>>,
     pub artwork: Signal<String>,
+    pub textures: Signal<Option<Arc<CoverTextures>>>,
     pub artwork_path: Signal<Option<String>>,
     pub lyrics: Signal<Arc<Lyrics>>,
     /// The lyric service is resolving the current track.
@@ -35,7 +36,7 @@ pub(crate) struct Presentation {
     pub lyrics_ai_state: Signal<Option<haiku_lyrics::service::AiLyricsState>>,
     pub line: Signal<Option<usize>>,
     pub open: Signal<bool>,
-    cover_theme: RefCell<Option<CoverTheme>>,
+    cover_theme: RefCell<Option<PlayerPalette>>,
     cache: RefCell<VecDeque<(String, Cover)>>,
     /// Best cover known per track identity, so a switch to a prewarmed track resolves
     /// synchronously instead of waiting on a key that needs a plugin call to compute.
@@ -63,7 +64,6 @@ fn cover_key(path: &str) -> String {
     )
 }
 fn load_cover(path: String) -> Option<Cover> {
-    let theme = haiku_palette::extract_cover_theme_file(&path).ok()?;
     let mut bytes = Vec::new();
     std::fs::File::open(&path)
         .ok()?
@@ -73,6 +73,12 @@ fn load_cover(path: String) -> Option<Cover> {
     if bytes.len() > 16 * 1024 * 1024 {
         return None;
     }
+    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?;
+    let pixels = haiku_palette::decode_cover(reader).ok()?;
+    let (width, height) = (pixels.width(), pixels.height());
+    let theme = haiku_palette::extract_cover_theme_rgba(width, height, &pixels).ok()?;
+    let ramp = haiku_palette::extract_cover_ramp_rgba(width, height, &pixels).ok()?;
+    let textures = CoverTextures::sample(&pixels, &ramp);
     let mime = if bytes.starts_with(b"\x89PNG") {
         "image/png"
     } else if bytes.starts_with(b"GIF8") {
@@ -85,7 +91,7 @@ fn load_cover(path: String) -> Option<Cover> {
     // Native local media is app-owned. The image service receives bytes, never an
     // ungranted file URL; the same bounded cache prewarms artwork and palette.
     Some(Cover {
-        theme,
+        theme: PlayerPalette { cover: theme, ramp, textures: Arc::new(textures) },
         path,
         uri: format!(
             "data:{mime};base64,{}",
@@ -93,6 +99,16 @@ fn load_cover(path: String) -> Option<Cover> {
         ),
     })
 }
+impl Drop for Presentation {
+    fn drop(&mut self) {
+        self._owner.dispose();
+    }
+}
+
+pub(crate) fn clear() {
+    global::<Option<Rc<Presentation>>>().set(None);
+}
+
 pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
     let owner = Owner::detached();
     let p = owner.run(|| {
@@ -101,6 +117,7 @@ pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
             bridge,
             track: signal(None),
             artwork: signal(String::new()),
+            textures: signal(None),
             artwork_path: signal(None),
             lyrics: signal(Arc::new(Lyrics::default())),
             lyrics_loading: signal(false),
@@ -152,11 +169,7 @@ pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
                         .unwrap_or_default(),
                 ))
             },
-            p.bridge.lyrics.clone(),
-            Arc::new(crate::lyrics::Sources(p.bridge.source_host.clone())),
-            p.bridge.asr.clone(),
-            p.bridge.audio.clone(),
-            p.bridge.logs.clone(),
+            crate::lyrics::LyricsLoader::new(&p.bridge),
             move || {
                 if let Some(p) = reset.upgrade() {
                     p.lyrics.set(Arc::new(Lyrics::default()));
@@ -389,6 +402,7 @@ impl Presentation {
         self.remember(key.clone(), cover.clone());
         let theme = self.associate(identity, key, &cover.theme);
         self.artwork.set(cover.uri);
+        self.textures.set(Some(theme.textures.clone()));
         self.artwork_path.set(Some(cover.path));
         // Same palette (e.g. the larger rendition of the same track): swap only the image.
         if self.cover_theme.borrow().as_ref() == Some(&theme) {
@@ -399,6 +413,7 @@ impl Presentation {
     }
     fn clear_cover(&self) {
         self.artwork.set(String::new());
+        self.textures.set(None);
         self.artwork_path.set(None);
         if self.cover_theme.borrow_mut().take().is_some() {
             crate::player_theme::apply(None);
@@ -421,7 +436,7 @@ impl Presentation {
     }
     /// Points the track at its best cover (the later, larger one replaces the direct one)
     /// and returns the track's locked palette: the first one recorded for it wins.
-    fn associate(&self, identity: &str, key: String, theme: &CoverTheme) -> CoverTheme {
+    fn associate(&self, identity: &str, key: String, theme: &PlayerPalette) -> PlayerPalette {
         let mut tracks = self.by_track.borrow_mut();
         let theme = match tracks.iter().position(|t| t.identity == identity) {
             Some(i) => tracks.remove(i).unwrap().theme,
@@ -450,11 +465,7 @@ impl Presentation {
 // pre-generate the next track's word-level lyrics at lowest priority while the worker is idle.
 fn bind_lyrics(
     inputs: impl Fn() -> Option<(Option<Track>, u64, haiku_lyrics::service::Options)> + 'static,
-    service: Arc<haiku_lyrics::service::Service>,
-    origin: Arc<dyn haiku_lyrics::service::Origin>,
-    asr: Arc<haiku_asr::AsrService>,
-    audio: Arc<haiku_playback::RealAudio>,
-    logs: haiku_store::logs::Logs,
+    loader: crate::lyrics::LyricsLoader,
     reset: impl Fn() + 'static,
 ) {
     let request = computed(move || {
@@ -466,40 +477,13 @@ fn bind_lyrics(
         let Some((track, playback_generation, options)) = request.get() else {
             return;
         };
-        let generation = service.clear(track.clone());
+        let generation = loader.service.clear(track.clone());
         reset();
         if let Some(track) = track {
-            let service = service.clone();
-            let origin = origin.clone();
-            let asr = asr.clone();
-            let audio = audio.clone();
-            let logs = logs.clone();
-            let options: haiku_lyrics::service::Options = serde_json::from_value(options).unwrap();
+            let loader = loader.clone();
+            let options = serde_json::from_value(options).unwrap();
             spawn(async move {
-                let _ = background(async move {
-                    service
-                        .load_generation(track.clone(), options.clone(), origin, generation)
-                        .await;
-                    let snap = service.snapshot();
-                    let needs_ai = snap.generation == generation
-                        && snap.lyrics.as_ref().is_none_or(|l| !l.synced)
-                        && options.ai_lyrics_enabled
-                        && asr.is_model_ready(&options.ai_lyrics_model);
-                    if needs_ai {
-                        crate::lyrics::run_ai_lyrics(
-                            service,
-                            asr,
-                            audio,
-                            logs,
-                            track,
-                            playback_generation,
-                            generation,
-                            options,
-                        )
-                        .await;
-                    }
-                })
-                .await;
+                let _ = background(loader.load(track, options, playback_generation, generation)).await;
             });
         }
     });

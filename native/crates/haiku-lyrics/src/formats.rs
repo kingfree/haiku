@@ -29,8 +29,10 @@ pub fn decrypt_krc(bytes: &[u8]) -> Result<String, String> {
 
 /// NetEase YRC uses absolute word timestamps in milliseconds.
 pub fn parse_yrc(text: &str) -> Lyrics {
-    let row = regex::Regex::new(r"^\[(\d+),(\d+)\](.*)$").unwrap();
-    let word = regex::Regex::new(r"\((\d+),(\d+),\d+\)([^()]*)").unwrap();
+    static ROW_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static WORD_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let row = ROW_RE.get_or_init(|| regex::Regex::new(r"^\[(\d+),(\d+)\](.*)$").unwrap());
+    let word = WORD_RE.get_or_init(|| regex::Regex::new(r"\((\d+),(\d+),\d+\)([^()]*)").unwrap());
     let mut lines = Vec::new();
     for raw in text.lines() {
         let Some(c) = row.captures(raw) else { continue };

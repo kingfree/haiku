@@ -1,53 +1,16 @@
-import { effect, signal, Text, View } from "nsh";
+import { backupSettings } from "../state/backupSettings";
+import { Text, View } from "nsh";
 import { BackupService, type Core } from "haiku/native";
 import { Button } from "../ui/Button";
 import { SettingCardBlock, SettingRow, SettingSection, SettingSwitch } from "../ui/SettingsControls";
 import { Dialog } from "../ui/Surfaces";
 import { localDateTime } from "../ui/dateTime";
 
-interface Preview {
-  meta: {
-    schemaVersion: number; appName: string; appVersion: string; createdAt: string;
-    platform: string; includesToken: boolean; includes: string[];
-  };
-  legacyPlugins: string[];
-}
-interface RestoreResult {
-  safetyBackup: string;
-  legacyPlugins: string[];
-  warnings: string[];
-}
-
 /** The preview retains inspected bytes in Rust; confirmation never rereads a changed file. */
 export function BackupSettings(props: {
   core: Core; fixturePath?: string; initialDialog?: "export" | "import";
 }) {
-  const exporting = signal(props.initialDialog === "export");
-  const includeToken = signal(false), busy = signal(false), error = signal("");
-  const selected = signal(""), preview = signal<Preview | null>(null);
-  const result = signal<RestoreResult | null>(null), exported = signal("");
-  async function run(action: () => Promise<void>) {
-    busy.set(true); error.set("");
-    try { await action(); } catch (e) { error.set(String(e)); } finally { busy.set(false); }
-  }
-  async function inspect() {
-    const path = props.fixturePath ?? await BackupService.pickImport();
-    if (!path) return;
-    const next = await props.core.backup.inspect(path) as Preview;
-    selected.set(path); preview.set(next); result.set(null);
-  }
-  effect(() => {
-    if (props.initialDialog === "import") void run(inspect);
-  });
-  const contents = () => {
-    const includes = preview()?.meta.includes ?? [];
-    return [
-      ["设置", "haiku_state/settings.json"], ["喜欢", "haiku_state/likes.json"],
-      ["歌单与喜欢", "haiku_state/playlists.loro"], ["来源", "haiku_state/sources.json"],
-      ["插件包", "plugin_packages/"], ["插件实例及登录凭据", "plugin_sources/"],
-      ["GitHub PAT", "secrets.json"],
-    ].filter(([, path]) => includes.some(entry => entry.startsWith(path))).map(([name]) => name).join(" · ");
-  };
+  const { exporting, includeToken, busy, error, preview, result, exported, run, inspect, contents, save, restore } = backupSettings(props);
   return <View testID="backup-settings" class="flex-col gap-3">
     <SettingSection title="备份与恢复">
       <SettingRow title="备份与恢复"
@@ -96,8 +59,7 @@ export function BackupSettings(props: {
           onPress={() => void run(async () => {
             const path = props.fixturePath ? `${props.fixturePath}.export.haikubak` : await BackupService.pickExport();
             if (!path) return;
-            await props.core.backup.export(path, { includeGithubToken: includeToken() });
-            exported.set(path); exporting.set(false);
+            await save(path);
           })} />
       </View>
     </Dialog>
@@ -124,10 +86,7 @@ export function BackupSettings(props: {
       <View class="flex-row justify-end gap-2">
         <Button label="取消恢复" disabled={busy()} onPress={() => preview.set(null)} />
         <Button label="确认覆盖并恢复" variant="destructive" disabled={busy()} loading={busy()}
-          onPress={() => void run(async () => {
-            const report = await props.core.backup.import(selected()) as RestoreResult;
-            result.set(report); preview.set(null);
-          })} />
+          onPress={() => void run(restore)} />
       </View>
     </Dialog>
   </View>;

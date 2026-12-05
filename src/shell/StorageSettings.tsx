@@ -1,17 +1,11 @@
-import { resource, signal, Text, View } from "nsh";
-import { SettingsService } from "haiku/native";
+import { cacheSettings } from "../state/cacheSettings";
+import { Text, View } from "nsh";
 import type { createSettings } from "../state/settings";
 import { SettingRow, SettingSection, SettingSelectRow, SettingSwitchRow } from "../ui/SettingsControls";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Surfaces";
 export function StorageSettings(props: { settings: ReturnType<typeof createSettings> }) {
-  const confirming = signal(false), busy = signal(false), error = signal("");
-  const usage = resource(async () => await SettingsService.cacheUsage() as { usedBytes: number; entryCount: number });
-  async function clear() {
-    busy.set(true);
-    try { await SettingsService.clearCache(); confirming.set(false); usage.refetch(); error.set(""); }
-    catch (e) { error.set(`无法清理缓存：${String(e)}`); } finally { busy.set(false); }
-  }
+  const { confirming, busy, error, usage, clear } = cacheSettings();
   return <View class="flex-col gap-3" testID="storage-settings">
     <SettingSection title="媒体缓存" description="清理仅移除在线音频的媒体缓存。">
       <SettingSwitchRow label="媒体缓存" checked={props.settings.value()!.mediaCacheEnabled}

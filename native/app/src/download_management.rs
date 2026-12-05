@@ -25,7 +25,7 @@ impl Service {
             return Err("目录操作必须为 move、keep 或 cancel".into());
         }
         let next = if next.is_empty() {
-            PathBuf::from(std::env::var_os("HOME").ok_or("未找到用户目录")?).join("Music/Haiku")
+            self.default_directory()?
         } else {
             PathBuf::from(next)
         };
@@ -38,7 +38,7 @@ impl Service {
         let next = next.canonicalize().map_err(|e| e.to_string())?;
         let current = self.settings.get().download_dir;
         let old = if current.is_empty() {
-            PathBuf::from(std::env::var_os("HOME").ok_or("未找到用户目录")?).join("Music/Haiku")
+            self.default_directory()?
         } else {
             PathBuf::from(current)
         };

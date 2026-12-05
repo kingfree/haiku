@@ -83,6 +83,11 @@ pub enum Command {
     Next,
     Previous,
     Seek(f64),
+    /// A system interruption may resume only the playback it paused.
+    Interrupt,
+    EndInterruption(bool),
+    /// Temporary system attenuation preserves the user volume.
+    Duck(bool),
     SetVolume(f64),
     Configure(haiku_store::settings::Settings),
     SetMode(Mode),
@@ -219,6 +224,8 @@ impl Controller {
             last_save: 0,
             dirty: false,
             sequence: 0,
+            interrupted: false,
+            ducked: false,
             opened: false,
             open_task: None,
             prepare_task: None,
@@ -312,6 +319,8 @@ struct Actor {
     last_save: u64,
     dirty: bool,
     sequence: u64,
+    interrupted: bool,
+    ducked: bool,
     opened: bool,
     open_task: Option<JoinHandle<()>>,
     prepare_task: Option<JoinHandle<()>>,
@@ -505,6 +514,7 @@ impl Actor {
         self.backend.clear_next();
     }
     fn start_current(&mut self, position: f64) {
+        self.interrupted = false;
         self.cancel_open();
         self.invalidate_prepared();
         self.backend.stop();
@@ -635,18 +645,46 @@ impl Actor {
         self.state.radio=None;
     }
     fn refill_radio(&mut self) {
-        let Some(radio)=self.radio.as_mut() else {return};
-        if let Some(track)=self.queue.current() {
-            let key=track.entity_ref().encode();
-            if !radio.history.iter().any(|t| t.entity_ref().encode()==key) {radio.history.push(track.clone());}
+        let Some(radio) = self.radio.as_mut() else {
+            return;
+        };
+        if let Some(track) = self.queue.current() {
+            if radio
+                .history
+                .last()
+                .is_none_or(|last| last.entity_ref() != track.entity_ref())
+                && !radio
+                    .history
+                    .iter()
+                    .any(|t| t.entity_ref() == track.entity_ref())
+            {
+                radio.history.push(track.clone());
+            }
         }
-        // Include manually inserted songs in the seen set as well.
-        radio.seen.extend(self.queue.tracks.iter().map(|t|t.entity_ref().encode()));
-        let remaining=self.queue.tracks.len().saturating_sub(self.queue.index.max(0) as usize);
-        if radio.blocked || radio.task.is_some() || remaining>3 {return;}
-        let provider=radio.provider.clone();let history=radio.history.clone();let token=radio.token;let completed=self.completed.clone();
-        radio.task=Some(tokio::spawn(async move {let result=provider.next(history,10).await;let _=completed.send(Completion::Radio(token,result));}));
-        if let Some(state)=self.state.radio.as_mut() {state.loading=true;state.error=None;}
+        let remaining = self
+            .queue
+            .tracks
+            .len()
+            .saturating_sub(self.queue.index.max(0) as usize);
+        if radio.blocked || radio.task.is_some() || remaining > 3 {
+            return;
+        }
+        // Include manually inserted songs in the seen set right before requesting more tracks.
+        radio
+            .seen
+            .extend(self.queue.tracks.iter().map(|t| t.entity_ref().encode()));
+        let provider = radio.provider.clone();
+        let history = radio.history.clone();
+        let token = radio.token;
+        let completed = self.completed.clone();
+        radio.task = Some(tokio::spawn(async move {
+            let result = provider.next(history, 10).await;
+            let _ = completed.send(Completion::Radio(token, result));
+        }));
+        if let Some(state) = self.state.radio.as_mut() {
+            state.loading = true;
+            state.error = None;
+        }
         self.publish(false);
     }
     fn radio_completion(&mut self, token:u64, result:Result<Vec<Track>,Error>) {
@@ -762,7 +800,8 @@ impl Actor {
                 self.open_task = None;
                 match result {
                     Ok(()) => {
-                        self.backend.set_volume(self.state.volume);
+                        self.failed = 0;
+                        self.apply_volume();
                         if self.position() > 0.0 {
                             self.backend.seek(self.position());
                         }
@@ -943,7 +982,15 @@ impl Actor {
         }
         Ok(())
     }
+    fn apply_volume(&self) {
+        self.backend.set_volume(self.state.volume * if self.ducked { 0.2 } else { 1.0 });
+    }
     fn command(&mut self, command: Command) -> Result<(), Error> {
+        if matches!(command, Command::Play(..) | Command::Jump(_) | Command::JumpIfQueue { .. }
+            | Command::StartRadio(..) | Command::Toggle | Command::Pause | Command::Resume
+            | Command::Stop | Command::Clear | Command::Next | Command::Previous) {
+            self.interrupted = false;
+        }
         let mut immediate = true;
         match command {
             Command::StartRadio(source,channel,provider)=> {
@@ -971,6 +1018,24 @@ impl Actor {
                 } else {
                     self.resume();
                 }
+            }
+            Command::Interrupt => {
+                if matches!(self.state.status, Status::Playing | Status::Loading) {
+                    self.pause();
+                    self.interrupted = true;
+                }
+                return Ok(());
+            }
+            Command::EndInterruption(allowed) => {
+                if std::mem::take(&mut self.interrupted) && allowed && self.state.status == Status::Paused {
+                    self.resume();
+                }
+                return Ok(());
+            }
+            Command::Duck(ducked) => {
+                self.ducked = ducked;
+                self.apply_volume();
+                return Ok(());
             }
             Command::Pause => self.pause(),
             Command::Resume => self.resume(),
@@ -1028,7 +1093,7 @@ impl Actor {
                 }
                 self.state.volume = volume.clamp(0.0, 1.0);
                 self.publish(false);
-                self.backend.set_volume(self.state.volume);
+                self.apply_volume();
             }
             Command::SetMode(mode) => {
                 self.cancel_radio();

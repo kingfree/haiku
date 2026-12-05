@@ -435,6 +435,12 @@ impl Host {
         }
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| PluginError::new("INVALID_PACKAGE", e.to_string()))?;
+        if archive.len() > 512 {
+            return Err(PluginError::new(
+                "PACKAGE_TOO_LARGE",
+                "ZIP exceeds 512 entries",
+            ));
+        }
         let mut files = BTreeMap::new();
         let mut total = 0u64;
         for index in 0..archive.len() {

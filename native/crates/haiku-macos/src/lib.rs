@@ -18,5 +18,3 @@ pub mod popup_menu;
 pub mod shortcuts;
 #[cfg(target_os = "macos")]
 pub mod system;
-#[cfg(target_os = "macos")]
-pub mod web_auth;

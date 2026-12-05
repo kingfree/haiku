@@ -146,12 +146,12 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, seen: &mut HashSet<
     for entry in entries.flatten() {
         if cancelled() { break; }
         let path = entry.path();
-        let Ok(meta) = entry.metadata() else { continue };
-        // `DirEntry::metadata` 不跟随链接，故这里能识别出软链本身。
-        if meta.file_type().is_symlink() {
+        let Ok(ft) = entry.file_type() else { continue };
+        // `DirEntry::file_type` 不跟随链接，避免冗余 lstat 且能识别软链。
+        if ft.is_symlink() {
             continue;
         }
-        if meta.is_dir() {
+        if ft.is_dir() {
             let hidden = path
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -164,9 +164,9 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, seen: &mut HashSet<
         if !is_audio(&path) {
             continue;
         }
-        let key = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        if seen.insert(key) {
-            out.push(fs::canonicalize(&path).unwrap_or(path));
+        let canonical = fs::canonicalize(&path).unwrap_or(path);
+        if seen.insert(canonical.clone()) {
+            out.push(canonical);
         }
     }
 }
@@ -582,30 +582,42 @@ fn directory_cover(path: &Path, cache: &mut HashMap<PathBuf, Option<PathBuf>>) -
 }
 
 fn find_directory_cover(dir: &Path) -> Option<PathBuf> {
-    for name in COVER_BASENAMES {
-        for ext in COVER_EXTENSIONS {
-            for variant in [*name, name.to_uppercase().as_str()] {
-                let candidate = dir.join(format!("{variant}.{ext}"));
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
+    // 单次 read_dir 同时完成约定命名优先级匹配与“目录仅有一张图片”兜底，避免数十次 stat。
+    let mut best_named: Option<((usize, usize, bool), PathBuf)> = None;
+    let mut only_image: Option<PathBuf> = None;
+    let mut image_count = 0usize;
 
-    // 非约定命名仅在目录中只有一张图片时采用，避免猜错。
-    let mut only_image = None;
     for entry in fs::read_dir(dir).ok()?.flatten() {
         let path = entry.path();
         if !path.is_file() || !is_cover_image(&path) {
             continue;
         }
-        if only_image.is_some() {
-            return None;
+        image_count += 1;
+        if image_count == 1 {
+            only_image = Some(path.clone());
+        } else {
+            only_image = None;
         }
-        only_image = Some(path);
+        if let (Some(stem), Some(ext)) = (
+            path.file_stem().and_then(|s| s.to_str()),
+            path.extension().and_then(|s| s.to_str()),
+        ) {
+            let stem_lower = stem.to_ascii_lowercase();
+            let ext_lower = ext.to_ascii_lowercase();
+            if let (Some(ni), Some(ei)) = (
+                COVER_BASENAMES.iter().position(|&n| n == stem_lower),
+                COVER_EXTENSIONS.iter().position(|&e| e == ext_lower),
+            ) {
+                let is_upper = stem != stem_lower;
+                let rank = (ni, ei, is_upper);
+                if best_named.as_ref().is_none_or(|(best, _)| rank < *best) {
+                    best_named = Some((rank, path));
+                }
+            }
+        }
     }
-    only_image
+
+    best_named.map(|(_, path)| path).or(only_image)
 }
 
 #[cfg(test)]

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "modules": [{
+    "id": "playlists",
+    "name": "歌单",
+    "description": "歌单浏览、收藏和曲目详情。",
+    "paths": ["src/mobile/pages/SourceDetailPage.tsx", "src/mobile/ui/DetailHero.tsx", "src/state/sourceDetail.ts"],
+    "aliases": []
+  }, {
+    "id": "playback",
+    "name": "播放",
+    "description": "正在播放、播放队列与歌词。",
+    "paths": ["src/mobile/pages/NowPlayingPage.tsx", "src/mobile/ui/NowPlaying*.tsx", "src/state/playback.ts"],
+    "aliases": []
+  }]
+}

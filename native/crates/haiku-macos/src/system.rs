@@ -1,23 +1,5 @@
 //! macOS media session and display sleep assertion. Runs AppKit/MediaPlayer on main queue.
-use serde::{Deserialize, Serialize};
-
-#[derive(Deserialize, Serialize, Default)]
-#[serde(default)]
-pub struct MediaInfo {
-    pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lyrics: Option<String>,
-    pub artist: String,
-    pub album: String,
-    pub duration: f64,
-    pub position: f64,
-    pub playing: bool,
-    /// Local cached image; HTTP/credentials are resolved by the parent.
-    pub artwork_path: Option<String>,
-    pub can_next: bool,
-    pub can_previous: bool,
-    pub favorite: bool,
-}
+pub use haiku_model::MediaInfo;
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -135,7 +117,12 @@ mod mac {
                         if image!=nil {
                             let size:NSSize=msg_send![image,size];
                             let owned=std::sync::Arc::new(OwnedImage(image as usize));
-                            let handler=block::ConcreteBlock::new(move |_size:NSSize|->id {owned.ptr()}).copy();
+                            // 返回 retain+autorelease，防止切歌释放 ARTWORK 时后台回调拿到悬空 NSImage 指针。
+                            let handler=block::ConcreteBlock::new(move |_size:NSSize|->id {
+                                let p = owned.ptr();
+                                let _: id = msg_send![p, retain];
+                                msg_send![p, autorelease]
+                            }).copy();
                             let artwork:id=msg_send![class!(MPMediaItemArtwork),alloc];
                             let artwork:id=msg_send![artwork,initWithBoundsSize:size requestHandler:&*handler];
                             if artwork!=nil{*cache=Some((path,artwork as usize));}
@@ -182,9 +169,13 @@ mod mac {
                 let value: id = msg_send![info,objectForKey:MPMediaItemPropertyTitle];
                 if value != nil {
                     let bytes: *const std::os::raw::c_char = msg_send![value, UTF8String];
-                    std::ffi::CStr::from_ptr(bytes)
-                        .to_string_lossy()
-                        .into_owned()
+                    if bytes.is_null() {
+                        String::new()
+                    } else {
+                        std::ffi::CStr::from_ptr(bytes)
+                            .to_string_lossy()
+                            .into_owned()
+                    }
                 } else {
                     String::new()
                 }

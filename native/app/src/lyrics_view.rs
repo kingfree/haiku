@@ -14,6 +14,7 @@ struct LyricScroll {
     list: ElementRef,
     owner: Owner,
     window_centered: bool,
+    anchor: f32,
     rows: Stored<BTreeMap<u64, (Position, ElementRef)>>,
     next_row: Stored<u64>,
     task: Stored<Option<Spawned<()>>>,
@@ -27,6 +28,7 @@ impl LyricScroll {
             list,
             owner: Owner::current(),
             window_centered,
+            anchor: 0.5,
             rows: stored(BTreeMap::new()),
             next_row: stored(0),
             task: stored(None),
@@ -92,7 +94,7 @@ impl LyricScroll {
                                 (viewport.frame.size.height.0 - row.frame.size.height.0).max(0.),
                             )
                     } else {
-                        (viewport.frame.size.height.0 - row.frame.size.height.0) * 0.5
+                        (viewport.frame.size.height.0 - row.frame.size.height.0) * self.anchor
                     };
                     let started = now();
                     loop {
@@ -128,7 +130,7 @@ impl LyricScroll {
                         0.
                     };
                     self.list
-                        .scroll_to_index(index as u32, percentage(0.5), px(offset), false);
+                        .scroll_to_index(index as u32, percentage(self.anchor), px(offset), false);
                 }
                 self.quiet_until.replace(now() + Duration::from_millis(80));
                 self.active.replace(false);
@@ -203,28 +205,53 @@ fn native_line(
         .prop("clock", move || json!(clock.get()))
 }
 /// Word-by-word clipping reads the Rust clock; no timer or JS position mirror.
-fn karaoke_line(p: Rc<Presentation>, at: Position) -> impl IntoElement {
+fn karaoke_line(p: Rc<Presentation>, at: Position, mobile: bool) -> impl IntoElement {
     let lyrics = p.lyrics;
     let position = p.bridge.position;
     view().flex_row().flex_wrap().child(each(
-        move || (0..line(lyrics, at).map_or(0, |l| l.words.len())).collect::<Vec<_>>(),
+        move || (0..lyrics.with(|l| l.lines.get(at.index()).map_or(0, |l| l.words.len()))).collect::<Vec<_>>(),
         |index| *index,
         move |word, _| {
             let width = signal(0_f32);
             let content = move || {
-                line(lyrics, at)
-                    .and_then(|l| l.words.get(word.get()).cloned())
-                    .map(|w| w.text)
-                    .unwrap_or_default()
+                lyrics.with(|l| {
+                    l.lines
+                        .get(at.index())
+                        .and_then(|l| l.words.get(word.get()))
+                        .map(|w| w.text.clone())
+                        .unwrap_or_default()
+                })
             };
+            // Memoize per-word clip width in 0.25pt steps so already-sung (1.0) and unsung (0.0)
+            // words stay unchanged and never dirty native layout on every display frame.
+            let clip_q = computed(move || {
+                let w_px = width.get();
+                if w_px <= 0.0 {
+                    return 0_i32;
+                }
+                let fraction = lyrics.with(|l| {
+                    l.lines
+                        .get(at.index())
+                        .and_then(|l| l.words.get(word.get()))
+                        .map_or(0., |w| {
+                            let now = position.get();
+                            if w.end <= w.start {
+                                if now >= w.start { 1. } else { 0. }
+                            } else {
+                                ((now - w.start) / (w.end - w.start)).clamp(0., 1.)
+                            }
+                        })
+                });
+                (w_px * fraction as f32 * 4.0).round() as i32
+            });
             view()
                 .child(
                     text(content)
-                        .text_size(px(24.))
+                        .text_size(move || if mobile { player_size("mobile-player-title-size") } else { px(24.) })
                         .font_family(player_font)
                         .line_height(nsh_core::LineHeight::Multiple(1.4))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || theme().color("lyric-inactive").unwrap())
+                        .font_weight(if mobile { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                        .text_color(move || theme().color(if mobile { "mobile-player-lyric-secondary" } else { "lyric-inactive" }).unwrap())
                         .on_layout(move |b: &Bounds<Points>| width.set(b.size.width.0)),
                 )
                 .child(
@@ -234,35 +261,59 @@ fn karaoke_line(p: Rc<Presentation>, at: Position) -> impl IntoElement {
                         .top_0()
                         .bottom_0()
                         .overflow_hidden()
-                        .w(move || {
-                            let fraction = line(lyrics, at)
-                                .and_then(|l| l.words.get(word.get()).cloned())
-                                .map_or(0., |w| {
-                                    let now = position.get();
-                                    if w.end <= w.start {
-                                        if now >= w.start { 1. } else { 0. }
-                                    } else {
-                                        ((now - w.start) / (w.end - w.start)).clamp(0., 1.)
-                                    }
-                                });
-                            px(width.get() * fraction as f32)
-                        })
+                        .w(move || px(clip_q.get() as f32 * 0.25))
                         .child(
                             text(content)
                                 .w(move || px(width.get()))
                                 .number_of_lines(1_u32)
-                                .text_size(px(24.))
+                                .text_size(move || if mobile { player_size("mobile-player-title-size") } else { px(24.) })
                                 .font_family(player_font)
                                 .line_height(nsh_core::LineHeight::Multiple(1.4))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(move || theme().color("lyric-active").unwrap()),
+                                .font_weight(if mobile { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                                .text_color(move || theme().color(if mobile { "mobile-player-lyric-ink" } else { "lyric-active" }).unwrap()),
                         ),
                 )
         },
     ))
 }
 /// Virtual lyrics resume following on the first line change after manual scrolling stops.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
+    lyric_list(p, false)
+}
+
+fn player_size(name: &str) -> Points {
+    px(theme().tokens().number(name).unwrap())
+}
+
+/// Selects the full mobile lyrics list or the one-line cover preview.
+#[derive(Clone, Copy, Debug, PartialEq, Props)]
+pub struct NowPlayingLyricsProps {
+    /// "full" renders timed rows and "preview" renders the current line.
+    pub mode: Prop<SharedString>,
+}
+
+/// Both mobile lyric surfaces observe the same Rust cursor as the desktop player.
+#[component]
+pub fn NowPlayingLyrics(props: NowPlayingLyricsProps) -> impl IntoElement {
+    let p = crate::presentation::get().expect("Core.open before NowPlayingLyrics");
+    let lyrics = p.lyrics;
+    let current = p.line;
+    let preview = computed(move || lyrics.with(|l| {
+        let index = current.get().or_else(|| (!l.synced).then_some(0))?;
+        l.lines.get(index).map(|line| line.text.clone()).filter(|line| !line.is_empty())
+    }));
+    let full = move || props.mode.get().as_ref() == "full";
+    view().style_with(move |s| if full() { s.flex_1().min_h_0() } else { s })
+        .child(when(full, move || lyric_list(p.clone(), true)))
+        .child(when(move || !full() && preview.with(Option::is_some), move ||
+            text(move || preview.get().unwrap_or_default())
+                .mt(move || player_size("mobile-player-preview-gap"))
+                .number_of_lines(1_u32).app_class("truncate text-mobile-player-lyric-secondary")
+                .text_size(move || player_size("mobile-player-body-size"))))
+}
+
+fn lyric_list(p: Rc<Presentation>, mobile: bool) -> impl IntoElement {
     let lyrics = p.lyrics;
     let loading = p.lyrics_loading;
     let ai_state = p.lyrics_ai_state;
@@ -280,9 +331,11 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
         },
         p.bridge.position,
     );
-    let native = haiku_macos::karaoke::available();
+    let native = !mobile && haiku_macos::karaoke::available();
     let list = element_ref();
-    let scroll = LyricScroll::new(list, true);
+    let scroll = LyricScroll { anchor: if mobile { 1. / 3. } else { 0.5 }, ..LyricScroll::new(list, !mobile) };
+    let viewport_height = signal(0_f32);
+    let resume = stored(None::<Spawned<()>>);
     let scrolling_until = stored(now());
     let dragging = stored(false);
     let last_follow = stored(None::<usize>);
@@ -319,11 +372,26 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
             }
         }
     });
+    let schedule_resume = move || {
+        if !mobile { return; }
+        if let Some(timer) = resume.replace(None) { timer.cancel(); }
+        let delay = Duration::from_secs(3);
+        scrolling_until.replace(now() + delay);
+        resume.replace(Some(scroll.owner.run(|| set_timeout(delay, move || {
+            if !dragging.get() {
+                if let Some(index) = current.get_untracked() {
+                    last_follow.replace(Some(index));
+                    scroll.locate(index);
+                }
+            }
+        }))));
+    };
     let browse = move || {
         scroll.cancel();
         pending_seek.replace(None);
         scrolling_until.replace(now() + Duration::from_millis(260));
         last_follow.replace(None);
+        schedule_resume();
     };
     let controller = p.bridge.controller.clone();
     let p_list = p.clone();
@@ -338,10 +406,13 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
                     .accessibility_label(move ||Some(line(lyrics,at).map(|l|l.text).unwrap_or_default().into()))
                     .disabled(move ||!lyrics.with(|l| l.synced))
 
-                    .px_3().py(px(10.)).justify_center().gap(px(6.))
+                    .style_with(move |s| if mobile { s } else { s.px_3() }).py(move || if mobile { player_size("mobile-player-line-gap") * 0.5 } else { px(10.) }).justify_center().gap(px(6.))
                     .app_class("rounded-(--radius) active:opacity-80 focus-visible:outline-2 focus-visible:outline-lyric-active")
                     .opacity(move || {
                         if !lyrics.with(|l| l.synced) { return 1_f32; }
+                        // Mobile dims every other row by one step so the unsung part of the current
+                        // line (secondary ink) stays visibly between sung words and the rest.
+                        if mobile { return if current.get().is_some_and(|i| i != at.index()) { 0.6 } else { 1. }; }
                         match current.get() {
                             Some(i) if i == at.index() => 1_f32,
                             Some(i) => (0.78_f32 - i.abs_diff(at.index()) as f32 * 0.18).max(0.15),
@@ -350,6 +421,7 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
                     })
                     .on_press(move || if let Some(l) = line(lyrics,at) {
                         let c = c.clone();
+                        if let Some(timer) = resume.replace(None) { timer.cancel(); }
                         let target = at.index();
                         let request = seek_revision.get().wrapping_add(1);
                         seek_revision.replace(request);
@@ -375,26 +447,30 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
                     // Keep the text's layout while the current row gains its native overlay.
                     .child(view().relative().w_full()
                         .child(text(move ||line(lyrics,at).map(|l|l.text).unwrap_or_default())
-                            .text_size(px(24.)).font_family(player_font).line_height(nsh_core::LineHeight::Multiple(1.4)).font_weight(FontWeight::MEDIUM)
+                            .text_size(move || if mobile { player_size(if current.get() == Some(at.index()) { "mobile-player-title-size" } else { "mobile-player-line-size" }) } else { px(24.) })
+                            .font_family(player_font).line_height(nsh_core::LineHeight::Multiple(1.4)).style_with(move |s| s.font_weight(if !mobile { FontWeight::MEDIUM } else if current.get() == Some(at.index()) { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }))
                             .opacity(move || if current.get() == Some(at.index()) && line(lyrics,at).is_some_and(|l|!l.words.is_empty()) {0_f32} else {1_f32})
-                            .text_color(move ||theme().color(if current.get() == Some(at.index()) {"lyric-active"} else {"lyric-inactive"}).unwrap())
+                            .text_color(move ||theme().color(if current.get() == Some(at.index()) {if mobile {"mobile-player-lyric-ink"} else {"lyric-active"}} else if mobile {"mobile-player-lyric-inactive"} else {"lyric-inactive"}).unwrap())
                         )
                         .child(when(move ||current.get() == Some(at.index()) && line(lyrics,at).is_some_and(|l|!l.words.is_empty()), move || {
                             let p = p.clone();
                             view().absolute().inset_0().pointer_events(nsh_core::PointerEvents::None)
                                 .child(when(move ||native, move ||native_line(
                                     move ||json!(line(lyrics,at).map(|l|l.words).unwrap_or_default()), clock)))
-                                .child(when(move ||!native, move ||karaoke_line(p.clone(),at)))
+                                .child(when(move ||!native, move ||karaoke_line(p.clone(),at,mobile)))
                         }))
                     )
-                    .child(when(move || line(lyrics,at).and_then(|l|l.translation).is_some_and(|s|!s.is_empty()), move ||
+                    .child(when(move || !mobile && line(lyrics,at).and_then(|l|l.translation).is_some_and(|s|!s.is_empty()), move ||
                         text(move ||line(lyrics,at).and_then(|l|l.translation).unwrap_or_default())
                             .text_size(px(19.)).font_family(player_font)
                             .text_color(move ||theme().color(if current.get() == Some(at.index()) {"lyric-active"} else {"now-playing-muted"}).unwrap()))))
             })
             .test_id("lyrics-list")
             .scrollbar(false)
-            .estimated_item_size(px(90.))
+            .estimated_item_size(px(if mobile { 48. } else { 90. }))
+            .on_layout(move |b: &Bounds<Points>| if mobile { viewport_height.set(b.size.height.0); })
+            .content_padding_top(move || px(viewport_height.get() * scroll.anchor))
+            .content_padding_bottom(move || px(viewport_height.get() * (1. - scroll.anchor)))
             .element_ref(&list).flex_1().min_h_0()
             .on_wheel(move |_: &nsh_core::WheelEvent| browse())
             .on_scroll_drag_start(move |_: &Point<Points>| {
@@ -404,10 +480,13 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
             .on_scroll_drag_end(move |_: &Point<Points>| {
                 dragging.replace(false);
                 scrolling_until.replace(now() + Duration::from_millis(260));
+                schedule_resume();
             })
             .on_scroll_end(move |_: &Point<Points>| {
                 dragging.replace(false);
-                scrolling_until.replace(now());
+                if mobile {
+                    if !scroll.is_programmatic() { schedule_resume(); }
+                } else { scrolling_until.replace(now()); }
             })
             .on_scroll(move |_: &ScrollEvent| {
                 // Keep browsing active through momentum; ignore our own positioning.
@@ -416,144 +495,19 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
                 }
             })
             .empty({
-                let p_empty = p.clone();
-                let trigger_generate = move || {
-                    let bridge = p_empty.bridge.clone();
-                    let service = bridge.lyrics.clone();
-                    let asr = bridge.asr.clone();
-                    let audio = bridge.audio.clone();
-                    let logs = bridge.logs.clone();
-                    let o = crate::lyrics::options(&bridge);
-                    let playback_gen = bridge.state.with_untracked(|st| st.generation);
-                    let snap = service.snapshot();
-                    let Some(track) = snap.track else {
-                        return;
-                    };
-                    let generation = snap.generation;
-                    spawn(async move {
-                        let _ = background(async move {
-                            crate::lyrics::run_ai_lyrics(
-                                service,
-                                asr,
-                                audio,
-                                logs,
-                                track,
-                                playback_gen,
-                                generation,
-                                o,
-                            )
-                            .await;
-                        })
-                        .await;
-                    });
-                };
-                let p_ready = p.clone();
-                view()
-                    .child(when(
-                        move || {
-                            loading.get()
-                                || matches!(
-                                    ai_state.get(),
-                                    Some(
-                                        haiku_lyrics::service::AiLyricsState::Preparing
-                                            | haiku_lyrics::service::AiLyricsState::Generating { .. }
-                                    )
-                                )
-                        },
-                        move || {
-                            view()
-                                .flex_col()
-                                .gap_2()
-                                .child(lyrics_skeleton())
-                                .child(when(
-                                    move || ai_state.get().is_some(),
-                                    || {
-                                        text("正在从音频流生成逐字歌词…")
-                                            .text_sm()
-                                            .px_3()
-                                            .text_color(move || {
-                                                theme().color("now-playing-muted").unwrap()
-                                            })
-                                    },
-                                ))
-                        },
-                    ))
-                    .child(when(
-                        move || {
-                            !loading.get()
-                                && !matches!(
-                                    ai_state.get(),
-                                    Some(
-                                        haiku_lyrics::service::AiLyricsState::Preparing
-                                            | haiku_lyrics::service::AiLyricsState::Generating { .. }
-                                    )
-                                )
-                        },
-                        move || {
-                            let p_btn = p_ready.clone();
-                            let on_gen = trigger_generate.clone();
-                            let on_retry = trigger_generate.clone();
-                            view()
-                                .flex_col()
-                                .items_start()
-                                .gap_3()
-                                .p_6()
-                                .child(
-                                    text(move || match ai_state.get() {
-                                        Some(haiku_lyrics::service::AiLyricsState::Failed {
-                                            message,
-                                        }) => format!("本地生成失败：{message}"),
-                                        _ => "暂无歌词".into(),
-                                    })
-                                    .text_sm()
-                                    .text_color(move || {
-                                        theme().color("now-playing-muted").unwrap()
-                                    }),
-                                )
-                                .child(when(
-                                    move || {
-                                        p_btn.bridge.asr.is_ready() && p_btn.track.get().is_some()
-                                    },
-                                    move || {
-                                        let on_gen = on_gen.clone();
-                                        let on_retry = on_retry.clone();
-                                        button()
-                                            .accessibility_label("本地生成逐字歌词")
-                                            .px_3()
-                                            .py(px(6.))
-                                            .app_class("rounded-(--radius-inset) border border-border bg-card active:opacity-80 focus-visible:outline-2 focus-visible:outline-lyric-active")
-                                            .on_press(move || {
-                                                if matches!(
-                                                    ai_state.get_untracked(),
-                                                    Some(haiku_lyrics::service::AiLyricsState::Failed { .. })
-                                                ) {
-                                                    on_retry();
-                                                } else {
-                                                    on_gen();
-                                                }
-                                            })
-                                            .child(
-                                                text(move || match ai_state.get() {
-                                                    Some(
-                                                        haiku_lyrics::service::AiLyricsState::Failed {
-                                                            ..
-                                                        },
-                                                    ) => "重试生成逐字歌词",
-                                                    _ => "本地生成逐字歌词",
-                                                })
-                                                .text_xs()
-                                                .text_color(move || {
-                                                    theme().color("now-playing-foreground").unwrap()
-                                                }),
-                                            )
-                                    },
-                                ))
-                        },
-                    ))
+                let empty = view();
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                let empty = if !mobile { empty.child(desktop_empty(p.clone())) } else { empty };
+                empty
             }))
+        .child(when(move || mobile && lyrics.with(|l| l.lines.is_empty()), move ||
+            view().absolute().inset_0().justify_center()
+                .child(when(move || loading.get(), lyrics_skeleton))
+                .child(when(move || !loading.get(), || text("暂无歌词").app_class("text-center text-mobile-player-lyric-inactive")
+                    .text_size(move || player_size("mobile-player-body-size"))))))
         .child(when(
             move || {
-                !lyrics.with(|l| l.lines.is_empty())
+                !mobile && !lyrics.with(|l| l.lines.is_empty())
                     && matches!(
                         ai_state.get(),
                         Some(haiku_lyrics::service::AiLyricsState::Generating { .. })
@@ -568,6 +522,146 @@ pub(crate) fn lyrics_view(p: Rc<Presentation>) -> impl IntoElement {
                             .text_xs()
                             .text_color(move || theme().color("now-playing-muted").unwrap()),
                     )
+            },
+        ))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn desktop_empty(p: Rc<Presentation>) -> impl IntoElement {
+    let loading = p.lyrics_loading;
+    let ai_state = p.lyrics_ai_state;
+    let p_empty = p.clone();
+    let trigger_generate = move || {
+        let bridge = p_empty.bridge.clone();
+        let service = bridge.lyrics.clone();
+        let asr = bridge.asr.clone();
+        let audio = bridge.audio.clone();
+        let logs = bridge.logs.clone();
+        let o = crate::lyrics::options(&bridge);
+        let playback_gen = bridge.state.with_untracked(|st| st.generation);
+        let snap = service.snapshot();
+        let Some(track) = snap.track else {
+            return;
+        };
+        let generation = snap.generation;
+        spawn(async move {
+            let _ = background(async move {
+                crate::lyrics::run_ai_lyrics(
+                    service,
+                    asr,
+                    audio,
+                    logs,
+                    track,
+                    playback_gen,
+                    generation,
+                    o,
+                )
+                .await;
+            })
+            .await;
+        });
+    };
+    let p_ready = p.clone();
+    view()
+        .child(when(
+            move || {
+                loading.get()
+                    || matches!(
+                        ai_state.get(),
+                        Some(
+                            haiku_lyrics::service::AiLyricsState::Preparing
+                                | haiku_lyrics::service::AiLyricsState::Generating { .. }
+                        )
+                    )
+            },
+            move || {
+                view()
+                    .flex_col()
+                    .gap_2()
+                    .child(lyrics_skeleton())
+                    .child(when(
+                        move || ai_state.get().is_some(),
+                        || {
+                            text("正在从音频流生成逐字歌词…")
+                                .text_sm()
+                                .px_3()
+                                .text_color(move || {
+                                    theme().color("now-playing-muted").unwrap()
+                                })
+                        },
+                    ))
+            },
+        ))
+        .child(when(
+            move || {
+                !loading.get()
+                    && !matches!(
+                        ai_state.get(),
+                        Some(
+                            haiku_lyrics::service::AiLyricsState::Preparing
+                                | haiku_lyrics::service::AiLyricsState::Generating { .. }
+                        )
+                    )
+            },
+            move || {
+                let p_btn = p_ready.clone();
+                let on_gen = trigger_generate.clone();
+                let on_retry = trigger_generate.clone();
+                view()
+                    .flex_col()
+                    .items_start()
+                    .gap_3()
+                    .p_6()
+                    .child(
+                        text(move || match ai_state.get() {
+                            Some(haiku_lyrics::service::AiLyricsState::Failed {
+                                message,
+                            }) => format!("本地生成失败：{message}"),
+                            _ => "暂无歌词".into(),
+                        })
+                        .text_sm()
+                        .text_color(move || {
+                            theme().color("now-playing-muted").unwrap()
+                        }),
+                    )
+                    .child(when(
+                        move || {
+                            p_btn.bridge.asr.is_ready() && p_btn.track.get().is_some()
+                        },
+                        move || {
+                            let on_gen = on_gen.clone();
+                            let on_retry = on_retry.clone();
+                            button()
+                                .accessibility_label("本地生成逐字歌词")
+                                .px_3()
+                                .py(px(6.))
+                                .app_class("rounded-(--radius-inset) border border-border bg-card active:opacity-80 focus-visible:outline-2 focus-visible:outline-lyric-active")
+                                .on_press(move || {
+                                    if matches!(
+                                        ai_state.get_untracked(),
+                                        Some(haiku_lyrics::service::AiLyricsState::Failed { .. })
+                                    ) {
+                                        on_retry();
+                                    } else {
+                                        on_gen();
+                                    }
+                                })
+                                .child(
+                                    text(move || match ai_state.get() {
+                                        Some(
+                                            haiku_lyrics::service::AiLyricsState::Failed {
+                                                ..
+                                            },
+                                        ) => "重试生成逐字歌词",
+                                        _ => "本地生成逐字歌词",
+                                    })
+                                    .text_xs()
+                                    .text_color(move || {
+                                        theme().color("now-playing-foreground").unwrap()
+                                    }),
+                                )
+                        },
+                    ))
             },
         ))
 }

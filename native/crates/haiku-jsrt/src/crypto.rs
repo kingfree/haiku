@@ -219,6 +219,9 @@ impl CipherState {
         self.input.padding = chunk.padding;
         self.input.tag = chunk.tag;
         self.input.aad = chunk.aad;
+        if self.pending.len().saturating_add(chunk.data.len()) > 16 * 1024 * 1024 {
+            return Err("Cipher buffer exceeds 16 MiB".into());
+        }
         self.pending.extend_from_slice(&chunk.data);
         let mode = self.input.algorithm.rsplit('-').next().unwrap();
         // GCM is computed once at final, including authentication. Never replay prefixes.
@@ -238,7 +241,8 @@ impl CipherState {
                 * 16
         };
         let mut data: Vec<u8> = self.pending.drain(..length).collect();
-        let original = data.clone();
+        let last_cipher_block = (mode == "cbc" && self.input.decrypt && length >= 16)
+            .then(|| data[length - 16..].to_vec());
         if mode == "ctr" && self.offset > 0 {
             let mut prefix = vec![0; self.offset];
             prefix.extend(data);
@@ -256,8 +260,8 @@ impl CipherState {
         };
         let mut output = transform(input)?;
         if mode == "cbc" && length > 0 {
-            self.input.iv = if self.input.decrypt {
-                original[length - 16..].to_vec()
+            self.input.iv = if let Some(block) = last_cipher_block {
+                block
             } else {
                 output.data[output.data.len() - 16..].to_vec()
             };
@@ -288,6 +292,12 @@ pub(crate) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             let input: Input = serde_json::from_str(&text)
                 .map_err(|e| Exception::throw_type(&ctx, &e.to_string()))?;
             let mut states = create.borrow_mut();
+            if states.1.len() >= 64 {
+                return Err(Exception::throw_message(
+                    &ctx,
+                    "Too many open cipher handles",
+                ));
+            }
             states.0 += 1;
             let id = states.0;
             states.1.insert(

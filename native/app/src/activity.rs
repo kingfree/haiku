@@ -30,17 +30,31 @@ struct Query {
 struct HistorySource {
     history: History,
     query: RefCell<Query>,
+    cache: RefCell<std::collections::HashMap<String, (Track, Option<String>)>>,
 }
 impl TrackDataSource for HistorySource {
     fn ids(&self) -> Vec<String> {
         let q = self.query.borrow();
-        self.history
-            .tracks(&q.search, &q.source)
-            .iter()
-            .map(|t| t.track.key())
-            .collect()
+        let tracks = self.history.tracks(&q.search, &q.source);
+        let now = haiku_store::stats::wall_time().0;
+        let mut ids = Vec::with_capacity(tracks.len());
+        let mut map = std::collections::HashMap::with_capacity(tracks.len());
+        let mut prev_group: Option<&'static str> = None;
+        for entry in tracks {
+            let key = entry.track.key();
+            let label = haiku_store::history::group(entry.played_at, now);
+            let heading = (prev_group != Some(label)).then(|| label.into());
+            prev_group = Some(label);
+            ids.push(key.clone());
+            map.insert(key, (entry.track.track(), heading));
+        }
+        *self.cache.borrow_mut() = map;
+        ids
     }
     fn track(&self, key: &str) -> Option<Track> {
+        if let Some((track, _)) = self.cache.borrow().get(key) {
+            return Some(track.clone());
+        }
         self.history
             .snapshot()
             .tracks
@@ -49,6 +63,9 @@ impl TrackDataSource for HistorySource {
             .map(|t| t.track.track())
     }
     fn group(&self, key: &str) -> Option<String> {
+        if let Some((_, heading)) = self.cache.borrow().get(key) {
+            return heading.clone();
+        }
         let q = self.query.borrow();
         let tracks = self.history.tracks(&q.search, &q.source);
         let at = tracks.iter().position(|t| t.track.key() == key)?;
@@ -174,6 +191,7 @@ impl ActivityService {
         let provider = Rc::new(HistorySource {
             history: b.core.history.clone(),
             query: RefCell::new(decode(query)?),
+            cache: RefCell::default(),
         });
         let id = b.owner.run(|| track_source::register(provider.clone()));
         b.queries.borrow_mut().insert(id, provider);
@@ -239,6 +257,15 @@ impl ActivityService {
         blocking(move || logs.text(&f))
             .await
             .map_err(|e| JsError::Error(e.to_string()))
+    }
+    /// Write the redacted, filtered diagnostics to the share sheet's outgoing file.
+    pub async fn share_logs(this: Instance<Self>, filter: JsonValue) -> Result<String, JsError> {
+        let path = crate::Core::share_path("logs".into()).await.map_err(JsError::Error)?;
+        let text = Self::copy_text(this, filter).await?;
+        let destination = path.clone();
+        blocking(move || std::fs::write(destination, text)).await
+            .map_err(|e| JsError::Error(e.to_string()))??;
+        Ok(path)
     }
     /// Export both complete channels with the native save picker.
     pub async fn export_logs(this: Instance<Self>) -> Result<(), String> {

@@ -28,3 +28,7 @@ rand = "=0.10.3"
 sha1 = "=0.11.0"
 sha2 = "=0.11.1"
 regex = "=1.12.2"
+
+# NSH's QuickJS uses bindgen for targets without bundled declarations.
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { workspace = true, features = ["bindgen"] }

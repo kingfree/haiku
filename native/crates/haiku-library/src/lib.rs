@@ -1,5 +1,4 @@
 //! Haiku library domain boundary.
-pub mod local_library;
 pub mod local_scan;
 pub mod tags;
 pub mod service;

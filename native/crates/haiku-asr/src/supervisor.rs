@@ -296,19 +296,24 @@ impl WorkerSupervisor {
             }
 
             line_buf.clear();
-            let read_res = tokio::select! {
-                _ = cancel_rx.changed() => {
-                    if *cancel_rx.borrow() {
-                        // Kill worker immediately if mid-chunk cancel arrives so the next song starts fast.
-                        if let Some(mut w) = guard.take() {
-                            let _ = w.child.kill().await;
+            let read_res = loop {
+                tokio::select! {
+                    _ = cancel_rx.changed() => {
+                        if *cancel_rx.borrow() {
+                            // Kill worker immediately if mid-chunk cancel arrives so the next song starts fast.
+                            if let Some(mut w) = guard.take() {
+                                let _ = w.child.kill().await;
+                            }
+                            self.idle_bump.send_modify(|v| *v += 1);
+                            return Ok(false);
                         }
-                        self.idle_bump.send_modify(|v| *v += 1);
-                        return Ok(false);
+                        // Spurious false wakeup: keep waiting for this chunk's response so protocol stays in sync.
+                        continue;
                     }
-                    continue;
+                    res = tokio::time::timeout(PER_CHUNK_TIMEOUT, worker.stdout.read_line(&mut line_buf)) => {
+                        break res;
+                    }
                 }
-                res = tokio::time::timeout(PER_CHUNK_TIMEOUT, worker.stdout.read_line(&mut line_buf)) => res,
             };
 
             let n = match read_res {
@@ -328,7 +333,14 @@ impl WorkerSupervisor {
                 *guard = None;
                 bail!("语音识别组件意外退出");
             }
-            match serde_json::from_str::<WorkerEvent>(line_buf.trim())? {
+            let event = match serde_json::from_str::<WorkerEvent>(line_buf.trim()) {
+                Ok(ev) => ev,
+                Err(e) => {
+                    *guard = None;
+                    return Err(e.into());
+                }
+            };
+            match event {
                 WorkerEvent::Partial {
                     job_id: ev_id,
                     covered_secs,
@@ -339,7 +351,10 @@ impl WorkerSupervisor {
                         lines,
                     });
                 }
-                WorkerEvent::Error { message, .. } => bail!("{message}"),
+                WorkerEvent::Error { message, .. } => {
+                    *guard = None;
+                    bail!("{message}");
+                }
                 _ => {}
             }
         }

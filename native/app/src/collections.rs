@@ -13,7 +13,7 @@ use nsh_core::{
     element::{Trace, Tracer},
     prelude::*,
 };
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Default)]
 struct Listeners(Rc<RefCell<BTreeMap<u64, Callback<JsonValue>>>>);
@@ -37,6 +37,7 @@ struct CollectionSource {
     store: Collections,
     library: haiku_library::service::Library,
     query: RefCell<Query>,
+    cache: RefCell<std::collections::HashMap<String, Track>>,
 }
 impl CollectionSource {
     fn tracks(&self) -> Vec<Track> {
@@ -74,12 +75,21 @@ impl CollectionSource {
 }
 impl TrackDataSource for CollectionSource {
     fn ids(&self) -> Vec<String> {
-        self.tracks()
-            .iter()
-            .map(|t| t.entity_ref().encode())
-            .collect()
+        let tracks = self.tracks();
+        let mut ids = Vec::with_capacity(tracks.len());
+        let mut map = std::collections::HashMap::with_capacity(tracks.len());
+        for track in tracks {
+            let id = track.entity_ref().encode();
+            ids.push(id.clone());
+            map.insert(id, track);
+        }
+        *self.cache.borrow_mut() = map;
+        ids
     }
     fn track(&self, id: &str) -> Option<Track> {
+        if let Some(track) = self.cache.borrow().get(id) {
+            return Some(track.clone());
+        }
         self.tracks()
             .into_iter()
             .find(|t| t.entity_ref().encode() == id)
@@ -226,26 +236,29 @@ impl CollectionsService {
             artwork_request: std::cell::Cell::new(0),
         });
         let events = bridge.core.collections.subscribe();
+        let mut changes = bridge.core.collections.subscribe_changes();
         let weak = Rc::downgrade(&bridge);
         bridge.owner.run(|| {
-            set_interval(Duration::from_millis(50), move || {
-                let Some(bridge) = weak.upgrade() else { return };
-                let events: Vec<_> = events.try_iter().collect();
-                if events.is_empty() {
-                    return;
-                }
-                bridge
-                    .core
-                    .collections_revision
-                    .set(bridge.core.collections.revision());
-                bridge.refresh_queries();
-                bridge.refresh_artwork();
-                for event in events {
-                    bridge.notify(&event.playlist_ids, "mutation");
-                    if event.playlist_ids.iter().any(|id| id == LIKED_PLAYLIST_ID) {
-                        let keys = liked_keys(&bridge.core.collections);
-                        for callback in bridge.liked.0.borrow().values() {
-                            callback.post(keys.clone());
+            spawn(async move {
+                while changes.changed().await.is_ok() {
+                    let Some(bridge) = weak.upgrade() else { break };
+                    let events: Vec<_> = events.try_iter().collect();
+                    if events.is_empty() {
+                        continue;
+                    }
+                    bridge
+                        .core
+                        .collections_revision
+                        .set(bridge.core.collections.revision());
+                    bridge.refresh_queries();
+                    bridge.refresh_artwork();
+                    for event in events {
+                        bridge.notify(&event.playlist_ids, "mutation");
+                        if event.playlist_ids.iter().any(|id| id == LIKED_PLAYLIST_ID) {
+                            let keys = liked_keys(&bridge.core.collections);
+                            for callback in bridge.liked.0.borrow().values() {
+                                callback.post(keys.clone());
+                            }
                         }
                     }
                 }
@@ -533,6 +546,7 @@ impl CollectionsService {
             store: bridge.core.collections.clone(),
             library: bridge.library.clone(),
             query: RefCell::new(query),
+            cache: RefCell::default(),
         });
         let handle = bridge
             .owner

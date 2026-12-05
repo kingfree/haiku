@@ -3,10 +3,12 @@ use crate::playlist_core::{PlaylistCore, PlaylistMeta, TrackEntry, LIKED_PLAYLIS
 use haiku_model::{Album, Artist, EntityRef, Track};
 use serde::Serialize;
 use std::{
+    collections::HashSet,
+    io::Write,
     path::{Path, PathBuf},
     sync::{mpsc, Arc, Mutex},
     thread::{self, JoinHandle},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// A committed change. IDs include deleted collections; consumers reread their views.
@@ -54,6 +56,7 @@ impl From<PlaylistMeta> for Collection {
 }
 struct State {
     core: PlaylistCore,
+    liked: HashSet<(String, String)>,
     revision: u64,
     dirty: bool,
     listeners: Vec<mpsc::Sender<Change>>,
@@ -63,6 +66,14 @@ struct State {
     changes: tokio::sync::watch::Sender<u64>,
 }
 impl State {
+    fn rebuild_liked(&mut self) {
+        self.liked = self
+            .core
+            .playlist_tracks(LIKED_PLAYLIST_ID)
+            .into_iter()
+            .map(|t| (t.plugin_id, t.track_id))
+            .collect();
+    }
     fn changed(&mut self, ids: Vec<String>) {
         if ids.is_empty() {
             return;
@@ -81,8 +92,9 @@ impl State {
             .retain(|listener| listener.send(event.clone()).is_ok());
     }
     fn writable(&self, id: &str, liked: bool) -> Result<(), String> {
-        match self.core.playlists().into_iter().find(|p| p.id == id) {
-            Some(p) if p.kind == "user" || (liked && p.kind == "liked") => Ok(()),
+        match self.core.playlist_kind(id).as_deref() {
+            Some("user") => Ok(()),
+            Some("liked") if liked => Ok(()),
             Some(_) => Err("收藏镜像只读；喜欢请使用专用操作".into()),
             None => Err("歌单不存在".into()),
         }
@@ -101,7 +113,12 @@ struct Inner {
 impl Drop for Inner {
     fn drop(&mut self) {
         let _ = self.tx.send(Wake::Shutdown);
-        if let Some(worker) = self.worker.get_mut().unwrap().take() {
+        if let Some(worker) = self
+            .worker
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             let _ = worker.join();
         }
     }
@@ -114,14 +131,26 @@ fn save(state: &Mutex<State>, path: &Path) -> Result<(), String> {
     if !state.dirty {
         return Ok(());
     }
-    let bytes = state.core.export_snapshot();
-    let result = (|| {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let result = (|| -> Result<(), String> {
+        let bytes = state.core.try_export_snapshot()?;
+        if bytes.is_empty() {
+            return Err("导出歌单快照为空，拒绝覆盖磁盘文件".into());
         }
-        let tmp = path.with_extension("loro.tmp");
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(tmp, path).map_err(|e| e.to_string())
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        tmp.write_all(&bytes).map_err(|e| e.to_string())?;
+        tmp.flush().map_err(|e| e.to_string())?;
+        tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+        tmp.persist(path).map_err(|e| e.error.to_string())?;
+        #[cfg(unix)]
+        std::fs::File::open(parent)
+            .and_then(|d| d.sync_all())
+            .map_err(|e| e.to_string())?;
+        Ok(())
     })();
     state.error = result.as_ref().err().cloned();
     if result.is_ok() {
@@ -150,8 +179,14 @@ impl Collections {
             Err(e) => return Err(e.to_string()),
         };
         let dirty = core.ensure_liked_playlist("喜欢");
+        let liked = core
+            .playlist_tracks(LIKED_PLAYLIST_ID)
+            .into_iter()
+            .map(|t| (t.plugin_id, t.track_id))
+            .collect();
         let state = Arc::new(Mutex::new(State {
             core,
+            liked,
             dirty,
             revision: 0,
             listeners: vec![],
@@ -167,19 +202,29 @@ impl Collections {
             .name("haiku-collections".into())
             .spawn(move || loop {
                 match rx.recv() {
-                    Ok(Wake::Changed) => loop {
-                        match rx.recv_timeout(Duration::from_millis(500)) {
-                            Ok(Wake::Changed) => continue,
-                            Ok(Wake::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                                let _ = save(&disk_state, &disk_path);
-                                return;
-                            }
-                            Err(mpsc::RecvTimeoutError::Timeout) => {
+                    Ok(Wake::Changed) => {
+                        let deadline = Instant::now() + Duration::from_secs(2);
+                        loop {
+                            let wait = deadline
+                                .saturating_duration_since(Instant::now())
+                                .min(Duration::from_millis(500));
+                            if wait.is_zero() {
                                 let _ = save(&disk_state, &disk_path);
                                 break;
                             }
+                            match rx.recv_timeout(wait) {
+                                Ok(Wake::Changed) => continue,
+                                Ok(Wake::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                                    let _ = save(&disk_state, &disk_path);
+                                    return;
+                                }
+                                Err(mpsc::RecvTimeoutError::Timeout) => {
+                                    let _ = save(&disk_state, &disk_path);
+                                    break;
+                                }
+                            }
                         }
-                    },
+                    }
                     Ok(Wake::Shutdown) | Err(_) => {
                         let _ = save(&disk_state, &disk_path);
                         return;
@@ -279,6 +324,7 @@ impl Collections {
         let ids = state.core.playlists().into_iter().chain(next.playlists())
             .map(|p| p.id).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         state.core = next;
+        state.rebuild_liked();
         state.changed(ids);
         drop(state);
         self.flush()
@@ -290,28 +336,27 @@ impl Collections {
                 .state
                 .lock()
                 .unwrap()
-                .core
-                .playlist_tracks(LIKED_PLAYLIST_ID)
-                .iter()
-                .any(|t| t.plugin_id == key.source && t.track_id == key.id)
+                .liked
+                .contains(&(key.source.clone(), key.id.clone()))
     }
     /// Dedicated, atomic like/unlike path; toggle uses the same serialized transaction.
     pub fn set_liked(&self, track: &Track, value: Option<bool>) -> Result<bool, String> {
         self.mutate(|state| {
-            let old = state
-                .core
-                .playlist_tracks(LIKED_PLAYLIST_ID)
-                .iter()
-                .any(|t| t.plugin_id == track.source && t.track_id == track.id);
+            let key = (track.source.clone(), track.id.clone());
+            let old = state.liked.contains(&key);
             let liked = value.unwrap_or(!old);
             let ids = if old == liked {
                 vec![]
             } else if liked {
-                state.core.add_track(LIKED_PLAYLIST_ID, &to_entry(track))
+                let ids = state.core.add_track(LIKED_PLAYLIST_ID, &to_entry(track));
+                state.liked.insert(key);
+                ids
             } else {
-                state
+                let ids = state
                     .core
-                    .remove_track(LIKED_PLAYLIST_ID, &track.source, &track.id)
+                    .remove_track(LIKED_PLAYLIST_ID, &track.source, &track.id);
+                state.liked.remove(&key);
+                ids
             };
             Ok((liked, ids))
         })
@@ -340,7 +385,7 @@ impl Collections {
             if id == LIKED_PLAYLIST_ID {
                 return Err("不能删除喜欢歌单".into());
             }
-            if !s.core.playlists().iter().any(|p| p.id == id) {
+            if s.core.playlist_kind(id).is_none() {
                 return Err("歌单不存在".into());
             }
             Ok(((), s.core.delete_playlist(id)))
@@ -349,24 +394,25 @@ impl Collections {
     pub fn add(&self, id: &str, tracks: &[Track]) -> Result<(), String> {
         self.mutate(|s| {
             s.writable(id, false)?;
-            let mut ids = vec![];
-            for track in tracks {
-                ids.extend(s.core.add_track(id, &to_entry(track)));
-            }
-            ids.sort();
-            ids.dedup();
+            let entries: Vec<TrackEntry> = tracks.iter().map(to_entry).collect();
+            let ids = s.core.add_tracks(id, &entries);
             Ok(((), ids))
         })
     }
     pub fn remove(&self, id: &str, keys: &[EntityRef]) -> Result<(), String> {
         self.mutate(|s| {
             s.writable(id, true)?;
-            let mut ids = vec![];
-            for key in keys.iter().filter(|k| k.kind == "track") {
-                ids.extend(s.core.remove_track(id, &key.source, &key.id));
+            let pairs: Vec<(&str, &str)> = keys
+                .iter()
+                .filter(|k| k.kind == "track")
+                .map(|k| (k.source.as_str(), k.id.as_str()))
+                .collect();
+            let ids = s.core.remove_tracks(id, &pairs);
+            if id == LIKED_PLAYLIST_ID && !ids.is_empty() {
+                for (source, track_id) in pairs {
+                    s.liked.remove(&(source.to_string(), track_id.to_string()));
+                }
             }
-            ids.sort();
-            ids.dedup();
             Ok(((), ids))
         })
     }
@@ -466,6 +512,9 @@ impl Collections {
         let ids = {
             let mut state = self.0.state.lock().unwrap();
             let ids = state.core.import(bytes)?;
+            if ids.iter().any(|id| id == LIKED_PLAYLIST_ID) {
+                state.rebuild_liked();
+            }
             state.changed(ids.clone());
             state.dirty = true;
             ids

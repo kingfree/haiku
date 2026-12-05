@@ -68,55 +68,55 @@ impl PluginService {
         Owner::detached().run(|| {
             spawn(async move {
                 while running.get() {
-                    loop {
-                        match events.try_recv() {
-                            Ok(event) => {
-                                if event["kind"] == "automation" {
-                                    Self::automation_event(&notices, &task_listeners, &running, &event);
-                                    continue;
-                                }
-                                if event["type"].as_str() == Some("log")
-                                    || event.get("level").is_some()
-                                {
-                                    let logs = logs.clone();
-                                    let entry = event.clone();
-                                    spawn(async move {
-                                        let _ = blocking(move || {
-                                            if entry["level"] == "error" {
-                                                logs.notify(
-                                                    "error",
-                                                    "插件执行失败",
-                                                    entry["message"].as_str(),
-                                                );
-                                            }
-                                            logs.add(
-                                                "plugin",
-                                                entry["level"].as_str().unwrap_or("info"),
-                                                entry["sourceId"]
-                                                    .as_str()
-                                                    .or_else(|| entry["pluginId"].as_str())
-                                                    .unwrap_or("plugin"),
-                                                None,
-                                                entry["message"].as_str().unwrap_or("插件事件"),
-                                                Some(&entry.to_string()),
-                                            )
-                                        })
-                                        .await;
-                                    });
-                                }
-                                let callbacks: Vec<_> =
-                                    listeners.0.borrow().values().cloned().collect();
-                                for callback in callbacks {
-                                    if running.get() {
-                                        callback.post(event.clone());
-                                    }
+                    match events.recv().await {
+                        Ok(event) => {
+                            if !running.get() {
+                                break;
+                            }
+                            if event["kind"] == "automation" {
+                                Self::automation_event(&notices, &task_listeners, &running, &event);
+                                continue;
+                            }
+                            if event["type"].as_str() == Some("log")
+                                || event.get("level").is_some()
+                            {
+                                let logs = logs.clone();
+                                let entry = event.clone();
+                                spawn(async move {
+                                    let _ = blocking(move || {
+                                        if entry["level"] == "error" {
+                                            logs.notify(
+                                                "error",
+                                                "插件执行失败",
+                                                entry["message"].as_str(),
+                                            );
+                                        }
+                                        logs.add(
+                                            "plugin",
+                                            entry["level"].as_str().unwrap_or("info"),
+                                            entry["sourceId"]
+                                                .as_str()
+                                                .or_else(|| entry["pluginId"].as_str())
+                                                .unwrap_or("plugin"),
+                                            None,
+                                            entry["message"].as_str().unwrap_or("插件事件"),
+                                            Some(&entry.to_string()),
+                                        )
+                                    })
+                                    .await;
+                                });
+                            }
+                            let callbacks: Vec<_> =
+                                listeners.0.borrow().values().cloned().collect();
+                            for callback in callbacks {
+                                if running.get() {
+                                    callback.post(event.clone());
                                 }
                             }
-                            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
-                            Err(_) => break,
                         }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
-                    timer(std::time::Duration::from_millis(100)).await;
                 }
             });
         });
@@ -535,7 +535,7 @@ impl PluginService {
             &projection_host,
             &projection_source,
             value,
-            192,
+            512,
         ))
     }
     /// Fetch another artist album page; cursors remain opaque plugin values.
@@ -721,13 +721,13 @@ impl PluginService {
         if let Some(handle) = handle {
             let sources = remote.tracks.borrow();
             let source = sources.get(&handle).ok_or("曲目列表已释放")?;
-            *source.0.borrow_mut() = tracks;
+            *source.tracks.borrow_mut() = tracks;
             if let Some(s) = crate::track_source::get(handle) {
                 s.refresh();
             }
             Ok(handle)
         } else {
-            let source = Rc::new(crate::sources::RemoteTracks(RefCell::new(tracks)));
+            let source = Rc::new(crate::sources::RemoteTracks::new(tracks));
             let id = remote
                 .owner
                 .run(|| crate::track_source::register(source.clone()));
@@ -1126,20 +1126,27 @@ impl PluginService {
     }
     /// Put any text on the system clipboard natively (see `copy_workspace_prompt`).
     pub async fn copy_text(text: String) -> Result<(), String> {
-        blocking(move || crate::plugin_workspace::copy_to_clipboard(&text))
-            .await
-            .map_err(|e| e.to_string())?
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            blocking(move || crate::plugin_workspace::copy_to_clipboard(&text))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        match nsh_core::element::set_clipboard(text).await {
+            nsh_core::element::ClipboardWrite::Failed => Err("系统拒绝写入剪贴板".into()),
+            _ => Ok(()),
+        }
     }
     /// Put a workspace's agent prompt on the system clipboard. Native, because the developer
     /// tools are a secondary window, where `Clipboard.writeText` does not reach the pasteboard.
     pub async fn copy_workspace_prompt(this: Instance<Self>, path: String) -> Result<(), String> {
         let root = this.with(|s| s.workspaces.clone());
-        blocking(move || {
+        let prompt = blocking(move || {
             let path = crate::plugin_workspace::resolve(&root, &path)?;
-            crate::plugin_workspace::copy_to_clipboard(&crate::plugin_workspace::prompt_of(&path)?)
-        })
-        .await
-        .map_err(|e| e.to_string())?
+            crate::plugin_workspace::prompt_of(&path)
+        }).await.map_err(|e| e.to_string())??;
+        Self::copy_text(prompt).await
     }
     /// Show a workspace directory in the system file manager.
     pub async fn reveal_workspace(this: Instance<Self>, path: String) -> Result<(), String> {

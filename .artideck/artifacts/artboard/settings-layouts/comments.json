@@ -1,0 +1,864 @@
+{
+  "version": 1,
+  "threads": [
+    {
+      "id": "oPqXl7JDmH",
+      "anchor": {
+        "page": "mobile",
+        "x": 482,
+        "y": 416,
+        "group": "mobile-layout",
+        "choice": "grid"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:07:53.506Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "OupcLae62V",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "grid",
+          "at": "2026-12-02T07:07:53.506Z"
+        }
+      ]
+    },
+    {
+      "id": "FMO265aFzz",
+      "anchor": {
+        "page": "mobile",
+        "x": 0,
+        "y": 0,
+        "round": "mobile-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:08:20.738Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "MdUTpCo1S2",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit mobile-round",
+          "at": "2026-12-02T07:08:20.738Z"
+        }
+      ]
+    },
+    {
+      "id": "I5C6m4v7rT",
+      "anchor": {
+        "page": "mobile",
+        "x": 0,
+        "y": 0,
+        "group": "details",
+        "choice": "grid-detail"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:10:03.397Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "f2pMnzEbJJ",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose grid-detail",
+          "at": "2026-12-02T07:10:03.397Z"
+        }
+      ]
+    },
+    {
+      "id": "Lu_PvLYiL0",
+      "anchor": {
+        "page": "mobile",
+        "x": 0,
+        "y": 0,
+        "round": "mobile-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:10:12.870Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "nj80XtdWJJ",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted mobile-round",
+          "at": "2026-12-02T07:10:12.870Z"
+        }
+      ]
+    },
+    {
+      "id": "gD7E0-fORT",
+      "anchor": {
+        "page": "playback",
+        "x": 964,
+        "y": 416,
+        "group": "play-choice",
+        "choice": "play-preset"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:12:59.062Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "Y-lOhkf42S",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "play-preset",
+          "at": "2026-12-02T07:12:59.062Z"
+        }
+      ]
+    },
+    {
+      "id": "DBTmmfpx7h",
+      "anchor": {
+        "page": "playback",
+        "x": 0,
+        "y": 0,
+        "round": "play-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:13:00.879Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "6tqTgZhFNY",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit play-round",
+          "at": "2026-12-02T07:13:00.879Z"
+        }
+      ]
+    },
+    {
+      "id": "SRcQ3PY3kP",
+      "anchor": {
+        "page": "playback",
+        "x": 0,
+        "y": 0,
+        "group": "play-choice",
+        "choice": "play-preset"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:13:18.402Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "4eoa9Uy64W",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose play-preset",
+          "at": "2026-12-02T07:13:18.402Z"
+        }
+      ]
+    },
+    {
+      "id": "kN830I3JcI",
+      "anchor": {
+        "page": "playback",
+        "x": 0,
+        "y": 0,
+        "round": "play-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:13:19.667Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "912g6RDL5I",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted play-round",
+          "at": "2026-12-02T07:13:19.667Z"
+        }
+      ]
+    },
+    {
+      "id": "QAHXyNLkV2",
+      "anchor": {
+        "page": "lyrics",
+        "x": 964,
+        "y": 473,
+        "group": "lyrics-choice",
+        "choice": "lyrics-active"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:17:08.985Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "J7P1dEic5m",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "lyrics-active",
+          "at": "2026-12-02T07:17:08.985Z"
+        }
+      ]
+    },
+    {
+      "id": "4ofEMN-ch8",
+      "anchor": {
+        "page": "lyrics",
+        "x": 0,
+        "y": 0,
+        "round": "lyrics-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:20:44.738Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "2XG6eblM8E",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit lyrics-round",
+          "at": "2026-12-02T07:20:44.738Z"
+        }
+      ]
+    },
+    {
+      "id": "2T3E5AFBUH",
+      "anchor": {
+        "page": "download",
+        "x": 0,
+        "y": 416,
+        "group": "download-choice",
+        "choice": "download-list"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:24:44.127Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "RHhuSeetkp",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "download-list",
+          "at": "2026-12-02T07:24:44.127Z"
+        }
+      ]
+    },
+    {
+      "id": "veDl7jqxSH",
+      "anchor": {
+        "page": "download",
+        "x": 0,
+        "y": 0,
+        "round": "download-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:24:46.524Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "sROAUUX1zy",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit download-round",
+          "at": "2026-12-02T07:24:46.524Z"
+        }
+      ]
+    },
+    {
+      "id": "foM7gPnCrq",
+      "anchor": {
+        "page": "download",
+        "x": 0,
+        "y": 0,
+        "round": "download-round",
+        "submit": false
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:25:09.996Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "zsBY6zflky",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Withdraw download-round",
+          "at": "2026-12-02T07:25:09.996Z"
+        }
+      ]
+    },
+    {
+      "id": "y0hFII6kbO",
+      "anchor": {
+        "page": "download",
+        "x": 964,
+        "y": 416,
+        "group": "download-choice",
+        "choice": "download-files"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:25:13.375Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "f0ukha4ff9",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "download-files",
+          "at": "2026-12-02T07:25:13.375Z"
+        }
+      ]
+    },
+    {
+      "id": "TqiZHScnrg",
+      "anchor": {
+        "page": "download",
+        "x": 0,
+        "y": 0,
+        "round": "download-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:25:15.825Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "wKcYBKspMq",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit download-round",
+          "at": "2026-12-02T07:25:15.825Z"
+        }
+      ]
+    },
+    {
+      "id": "545LtA5qxL",
+      "anchor": {
+        "page": "download",
+        "x": 0,
+        "y": 0,
+        "group": "download-choice",
+        "choice": "download-files"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:25:37.810Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "yYThN4mgeR",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose download-files",
+          "at": "2026-12-02T07:25:37.810Z"
+        }
+      ]
+    },
+    {
+      "id": "Ro0ZBFSP4_",
+      "anchor": {
+        "page": "storage",
+        "x": 482,
+        "y": 473,
+        "group": "storage-choice",
+        "choice": "storage-split"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:34:51.722Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "O_ORNlYh_-",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "storage-split",
+          "at": "2026-12-02T07:34:51.722Z"
+        }
+      ]
+    },
+    {
+      "id": "30F_whYDKp",
+      "anchor": {
+        "page": "storage",
+        "x": 0,
+        "y": 0,
+        "round": "storage-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:34:53.529Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "9EVTW24jsu",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit storage-round",
+          "at": "2026-12-02T07:34:53.529Z"
+        }
+      ]
+    },
+    {
+      "id": "bTqD9HjtB9",
+      "anchor": {
+        "page": "storage",
+        "x": 0,
+        "y": 0,
+        "group": "storage-choice",
+        "choice": "storage-split"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:35:08.356Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "EzFnVLlHKF",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose storage-split",
+          "at": "2026-12-02T07:35:08.356Z"
+        }
+      ]
+    },
+    {
+      "id": "AaKpIsAxRB",
+      "anchor": {
+        "page": "storage",
+        "x": 0,
+        "y": 0,
+        "round": "storage-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:35:09.691Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "80LUZBWyZl",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted storage-round",
+          "at": "2026-12-02T07:35:09.691Z"
+        }
+      ]
+    },
+    {
+      "id": "dI1KK1kMl1",
+      "anchor": {
+        "page": "sync",
+        "x": 482,
+        "y": 473,
+        "group": "sync-choice",
+        "choice": "sync-tasks"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:37:48.457Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "YPOAiPEtEk",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "sync-tasks",
+          "at": "2026-12-02T07:37:48.457Z"
+        }
+      ]
+    },
+    {
+      "id": "OSi_vlcS-O",
+      "anchor": {
+        "page": "sync",
+        "x": 0,
+        "y": 0,
+        "round": "sync-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:37:52.255Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "YBu2PZz_SX",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit sync-round",
+          "at": "2026-12-02T07:37:52.255Z"
+        }
+      ]
+    },
+    {
+      "id": "t1ZRnwdZGj",
+      "anchor": {
+        "page": "sync",
+        "x": 0,
+        "y": 0,
+        "group": "sync-choice",
+        "choice": "sync-tasks"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:38:02.276Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "JriTd0fKxW",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose sync-tasks",
+          "at": "2026-12-02T07:38:02.276Z"
+        }
+      ]
+    },
+    {
+      "id": "OtWQCOxyCt",
+      "anchor": {
+        "page": "sync",
+        "x": 0,
+        "y": 0,
+        "round": "sync-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:38:03.631Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "tM7mZ7zBj_",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted sync-round",
+          "at": "2026-12-02T07:38:03.631Z"
+        }
+      ]
+    },
+    {
+      "id": "zKmULSze5a",
+      "anchor": {
+        "page": "plugins",
+        "x": 482,
+        "y": 473,
+        "group": "plugins-choice",
+        "choice": "plugins-state"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:40:52.310Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "bAtKHLNbZ_",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "plugins-state",
+          "at": "2026-12-02T07:40:52.310Z"
+        }
+      ]
+    },
+    {
+      "id": "Ax99-ViblU",
+      "anchor": {
+        "page": "plugins",
+        "x": 0,
+        "y": 0,
+        "round": "plugins-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:40:53.407Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "f3_-Jtaz2Q",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit plugins-round",
+          "at": "2026-12-02T07:40:53.407Z"
+        }
+      ]
+    },
+    {
+      "id": "WmvHCCgeb5",
+      "anchor": {
+        "page": "plugins",
+        "x": 0,
+        "y": 0,
+        "group": "plugins-choice",
+        "choice": "plugins-state"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:41:06.400Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "J0FJ03UsxH",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose plugins-state",
+          "at": "2026-12-02T07:41:06.400Z"
+        }
+      ]
+    },
+    {
+      "id": "7yeoWdcIk4",
+      "anchor": {
+        "page": "plugins",
+        "x": 0,
+        "y": 0,
+        "round": "plugins-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:41:07.135Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "TQmadXxkSe",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted plugins-round",
+          "at": "2026-12-02T07:41:07.135Z"
+        }
+      ]
+    },
+    {
+      "id": "6QUVv73SQf",
+      "anchor": {
+        "page": "diagnostics",
+        "x": 482,
+        "y": 473,
+        "group": "diag-choice",
+        "choice": "diag-feed"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:43:47.358Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "_N4gG2UVmD",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "diag-feed",
+          "at": "2026-12-02T07:43:47.358Z"
+        }
+      ]
+    },
+    {
+      "id": "aaz-QwxIkF",
+      "anchor": {
+        "page": "diagnostics",
+        "x": 0,
+        "y": 0,
+        "round": "diag-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:43:48.623Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "045qANatfd",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit diag-round",
+          "at": "2026-12-02T07:43:48.623Z"
+        }
+      ]
+    },
+    {
+      "id": "ibymUWEvlg",
+      "anchor": {
+        "page": "diagnostics",
+        "x": 0,
+        "y": 0,
+        "group": "diag-choice",
+        "choice": "diag-feed"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:44:01.898Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "TckkIQYl-P",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose diag-feed",
+          "at": "2026-12-02T07:44:01.898Z"
+        }
+      ]
+    },
+    {
+      "id": "bEIv6PGnCn",
+      "anchor": {
+        "page": "diagnostics",
+        "x": 0,
+        "y": 0,
+        "round": "diag-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:44:02.302Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "DJa9L0Zmtd",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted diag-round",
+          "at": "2026-12-02T07:44:02.302Z"
+        }
+      ]
+    },
+    {
+      "id": "Zj69SjDMf4",
+      "anchor": {
+        "page": "about",
+        "x": 964,
+        "y": 473,
+        "group": "about-choice",
+        "choice": "about-index"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:47:38.477Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "2mfx1eIqnm",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "about-index",
+          "at": "2026-12-02T07:47:38.477Z"
+        }
+      ]
+    },
+    {
+      "id": "9N3Tjfoxyo",
+      "anchor": {
+        "page": "about",
+        "x": 964,
+        "y": 473,
+        "group": "about-choice",
+        "choice": null
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:47:40.385Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "Rqipnpjfa4",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Clear about-choice",
+          "at": "2026-12-02T07:47:40.385Z"
+        }
+      ]
+    },
+    {
+      "id": "IUjvT-fSSA",
+      "anchor": {
+        "page": "about",
+        "x": 964,
+        "y": 473,
+        "group": "about-choice",
+        "choice": "about-index"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:47:43.642Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "SyjTX81N_V",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "about-index",
+          "at": "2026-12-02T07:47:43.642Z"
+        }
+      ]
+    },
+    {
+      "id": "msh7RoQZPd",
+      "anchor": {
+        "page": "about",
+        "x": 0,
+        "y": 0,
+        "round": "about-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:47:45.943Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "LqUG6nTxwU",
+          "author": "human",
+          "name": "zsakvo",
+          "avatar": "/api/avatar/github/zsakvo",
+          "text": "Submit about-round",
+          "at": "2026-12-02T07:47:45.943Z"
+        }
+      ]
+    },
+    {
+      "id": "pcU81FtUoL",
+      "anchor": {
+        "page": "about",
+        "x": 0,
+        "y": 0,
+        "group": "about-choice",
+        "choice": "about-index"
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:48:05.746Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "CvUfqt5qA9",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Chose about-index",
+          "at": "2026-12-02T07:48:05.746Z"
+        }
+      ]
+    },
+    {
+      "id": "ubYlnh9F0G",
+      "anchor": {
+        "page": "about",
+        "x": 0,
+        "y": 0,
+        "round": "about-round",
+        "submit": true
+      },
+      "status": "resolved",
+      "statusAt": "2026-12-02T07:48:06.311Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "SPfq0Y77pm",
+          "author": "agent",
+          "name": "Codex",
+          "text": "Submitted about-round",
+          "at": "2026-12-02T07:48:06.311Z"
+        }
+      ]
+    }
+  ]
+}

@@ -79,16 +79,21 @@ mod imp {
                 Sel::from_ptr(std::ptr::null())
             };
             let item: id = msg_send![item, initWithTitle:title action:action keyEquivalent:empty];
+            let _: () = msg_send![title, release];
+            let _: () = msg_send![empty, release];
             let _: () = msg_send![item, setEnabled: if spec.enabled { YES } else { NO }];
             if !spec.children.is_empty() {
                 let sub = build_menu(&spec.children, target);
                 let _: () = msg_send![item, setSubmenu: sub];
+                let _: () = msg_send![sub, release];
             } else {
                 let _: () = msg_send![item, setTarget: target];
                 let rep = NSString::alloc(nil).init_str(&spec.id);
                 let _: () = msg_send![item, setRepresentedObject: rep];
+                let _: () = msg_send![rep, release];
             }
             let _: () = msg_send![menu, addItem: item];
+            let _: () = msg_send![item, release];
         }
         menu
     }
@@ -107,6 +112,7 @@ mod imp {
         let menu = build_menu(items, target);
         let location: NSPoint = msg_send![class!(NSEvent), mouseLocation];
         let _: BOOL = msg_send![menu, popUpMenuPositioningItem:nil atLocation:location inView:nil];
+        let _: () = msg_send![menu, release];
         let result = selected.into_inner();
         let _: () = msg_send![target, release];
         result

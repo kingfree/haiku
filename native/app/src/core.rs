@@ -34,8 +34,12 @@ fn refresh_progress(
     duration: Signal<f64>,
 ) {
     let progress = core.progress();
-    position.set(progress.position);
-    buffered.set(progress.buffered);
+    if position.get_untracked() != progress.position {
+        position.set(progress.position);
+    }
+    if buffered.get_untracked() != progress.buffered {
+        buffered.set(progress.buffered);
+    }
     let next_duration = if progress.duration.is_finite() && progress.duration > 0.0 {
         progress.duration
     } else {
@@ -53,6 +57,13 @@ unsafe impl Trace for Listeners {
     fn trace(&self, tracer: &mut Tracer<'_>) {
         self.0.as_ref().trace(tracer);
     }
+}
+
+fn app_data_root(sandbox: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    { sandbox.expect("NSH supplies the mobile app's data directory") }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    { let _ = sandbox; haiku_store::data_root() }
 }
 
 #[derive(Clone)]
@@ -80,6 +91,7 @@ impl Core {
 /// Engine-thread adapter; its position/buffer signals are for Rust components only.
 pub struct CoreBridge {
     pub(crate) lyrics: Arc<haiku_lyrics::service::Service>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) asr: Arc<haiku_asr::AsrService>,
     pub(crate) audio: Arc<RealAudio>,
     pub(crate) source_host: Arc<haiku_plugins::Host>,
@@ -135,10 +147,12 @@ impl CoreBridge {
                 loop {
                     let snapshot = states.borrow_and_update().clone();
                     state.set(snapshot.clone());
-                    let value = json(&snapshot, &projection_host);
-                    let callbacks: Vec<_> = listeners.0.borrow().values().cloned().collect();
-                    for listener in callbacks {
-                        listener.post(value.clone());
+                    if !listeners.0.borrow().is_empty() {
+                        let value = json(&snapshot, &projection_host);
+                        let callbacks: Vec<_> = listeners.0.borrow().values().cloned().collect();
+                        for listener in callbacks {
+                            listener.post(value.clone());
+                        }
                     }
                     // Paused/loading/hidden surfaces don't request animation frames.
                     loop {
@@ -184,6 +198,7 @@ impl CoreBridge {
             exit_store.flush()
         });
         crate::platform::install_exit_hook();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let asr_http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .build()
@@ -193,6 +208,7 @@ impl CoreBridge {
                 root.path.join("lyrics"),
                 Default::default(),
             )),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             asr: haiku_asr::AsrService::new(root.path.join("models/asr"), asr_http),
             audio,
             source_host,
@@ -260,8 +276,8 @@ impl Core {
         let selected = global::<Option<DataRoot>>()
             .get()
             .unwrap_or_else(|| DataRoot {
-                path: haiku_store::data_root(),
-                sync_secrets: if cfg!(test) || std::env::var("HAIKU_NO_KEYCHAIN").as_deref() == Ok("1") {
+                path: app_data_root(nsh_core::element::data_dir()),
+                sync_secrets: if cfg!(any(test, target_os = "android")) || std::env::var("HAIKU_NO_KEYCHAIN").as_deref() == Ok("1") {
                     Arc::new(haiku_services::sync::MemorySecrets::default())
                 } else {
                     Arc::new(haiku_services::sync::SystemSecrets)
@@ -586,6 +602,7 @@ impl Core {
             .await
             .map_err(|e| e.message)?;
         bridge.controller.shutdown();
+        crate::presentation::clear();
         global::<Option<Instance<Core>>>().set(None);
         Ok(())
     }
@@ -628,6 +645,40 @@ impl Core {
         crate::platform::initialize();
     }
 
+    /// Allocate a unique file for the system share sheet so old grants never expose later exports.
+    pub async fn share_path(kind: String) -> Result<String, String> {
+        let extension = match kind.as_str() {
+            "backup" => "haikubak",
+            "plugin" => "zip",
+            "logs" => "txt",
+            _ => return Err("未知导出类型".into()),
+        };
+        let dir = nsh_core::element::data_dir().ok_or("未找到应用目录")?.join("outgoing");
+        let path = blocking(move || -> std::io::Result<std::path::PathBuf> {
+            std::fs::create_dir_all(&dir)?;
+            // Android resolves the share when a target is chosen, before it finishes reading.
+            // Sweep archives left behind if the process ended before their expiry.
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file()
+                    && entry.metadata()?.modified()?.elapsed().is_ok_and(|age| age.as_secs() > 86400)
+                {
+                    std::fs::remove_file(entry.path())?;
+                }
+            }
+            Ok(dir.join(format!("Haiku-{kind}-{}.{extension}", uuid::Uuid::new_v4())))
+        }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        let expired = path.clone();
+        background(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            let _ = blocking(move || std::fs::remove_file(expired)).await;
+        });
+        Ok(path.to_string_lossy().into_owned())
+    }
+    /// Full application license bundled for offline reading.
+    pub fn license_text() -> String {
+        include_str!("../../../LICENSE").into()
+    }
     /// Software identity shared by Settings and the application About menu.
     pub fn about_info() -> JsonValue {
         let manifest: JsonValue=serde_json::from_str(include_str!("../../../nsh.json")).unwrap();
@@ -639,8 +690,8 @@ impl Core {
     /// first frame already wears the saved theme instead of waiting for the slow `open()`.
     /// Read-only: corrupt or missing files fall back to defaults; `open()` owns recovery.
     /// Must not touch `global()`: that is reactive state, unavailable to this synchronous call.
-    pub fn appearance() -> JsonValue {
-        let root = haiku_store::data_root();
+    pub fn appearance(system: nsh_core::element::System) -> JsonValue {
+        let root = app_data_root(system.data_dir);
         let raw: JsonValue = std::fs::read(root.join("settings.json")).ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         let defaults = haiku_store::settings::Settings::default();
@@ -701,7 +752,7 @@ impl Core {
         SKIES.with(|c| {
             let mut c = c.borrow_mut();
             c.push_front((key, value.clone()));
-            c.truncate(32);
+            c.truncate(128);
         });
         Ok(Some(value))
     }

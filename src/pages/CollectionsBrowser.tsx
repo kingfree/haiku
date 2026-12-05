@@ -1,10 +1,11 @@
-import { cleanup, effect, Image, List, platform, Scroll, signal, Text, token, untracked, View, type Point } from "nsh";
+import { cleanup, Image, List, platform, Scroll, signal, Text, token, View, type Point } from "nsh";
 import { Button as BaseButton, Collapsible } from "nsh/base";
 import { isAvailable as desktopAvailable, Menu as DesktopMenu } from "nsh/desktop";
 import { focus } from "../ui/Button";
-import { PluginService, type Core } from "haiku/native";
+import type { Core } from "haiku/native";
 import type { EntityRef, Route } from "../shell/navigation";
 import { mirrorCollections, type Collection } from "../state/collections";
+import { createPluginPlaylists, type PluginPlaylistItem } from "../state/pluginPlaylists";
 import type { PluginSnapshot } from "../state/plugins";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -19,21 +20,6 @@ export function collectionRoute(core: Core, id: string): Route {
   return { kind: "playlist", ref: core.collections.key(id) as EntityRef };
 }
 
-type SidebarPluginPlaylist = {
-  key: string;
-  title: string;
-  route: Route;
-  routeRef: EntityRef;
-};
-
-type RemotePlaylistState = {
-  signature: string;
-  loading: boolean;
-  items: { id: string; title: string }[];
-  authRequired?: boolean;
-  error?: string;
-};
-
 /** Scroll ownership stays within the playlist group, above the sidebar's dock reserve. */
 export function PlaylistSidebar(props: {
   core: Core;
@@ -41,17 +27,13 @@ export function PlaylistSidebar(props: {
   current: Route;
   navigate: (route: Route) => void;
 }) {
-  const mirror = mirrorCollections(props.core);
+  const playlists = createPluginPlaylists({ core: props.core, get snapshot() { return props.snapshot; }, active: true }, true);
   const creating = signal(false);
   const editing = signal<Collection | null>(null);
   const deleting = signal<Collection | null>(null);
   const menuOpen = signal(false);
   const nativeMenu = platform.os === "macos" && desktopAvailable;
   const collapsed = signal<Record<string, boolean>>({});
-  const remoteState = signal<Record<string, RemotePlaylistState>>({});
-  let disposed = false;
-  cleanup(() => { disposed = true; });
-
   function downloadPlaylist(playlist: Collection) {
     void props.core.downloads.enqueue(props.core.collections.tracks(playlist.id)).catch(console.error);
   }
@@ -74,147 +56,9 @@ export function PlaylistSidebar(props: {
   const isExpanded = (id: string) => !collapsed()[id];
   const toggleGroup = (id: string) => collapsed.set({ ...collapsed(), [id]: isExpanded(id) });
 
-  const userPlaylists = () => mirror.collections().filter((p) => p.kind === "user");
-
-  // Sources that declare `me.playlists` capability and are currently enabled.
-  const playlistSources = () => {
-    const snap = props.snapshot;
-    if (!snap) return [];
-    return snap.sources.filter((s) => s.enabled).flatMap((s) => {
-      const pkg = snap.packages.find((p) => p.id === s.pluginId && p.enabled);
-      if (!pkg?.capabilities.includes("me.playlists")) return [];
-      return [{
-        sourceId: s.sourceId,
-        label: s.displayName || pkg.name || s.sourceId,
-        logo: pkg.logo,
-        needsLogin: !!s.needsLogin,
-        signature: `${s.sourceId}:${s.needsLogin ? 1 : 0}:${s.user?.name ?? ""}`,
-      }];
-    });
-  };
-
-  effect(() => {
-    const sources = playlistSources();
-    const current = untracked(() => remoteState());
-    for (const src of sources) {
-      if (current[src.sourceId]?.signature === src.signature) continue;
-      if (src.needsLogin) {
-        remoteState.set({
-          ...untracked(() => remoteState()),
-          [src.sourceId]: { signature: src.signature, loading: false, items: [], authRequired: true },
-        });
-        continue;
-      }
-      remoteState.set({
-        ...untracked(() => remoteState()),
-        [src.sourceId]: {
-          signature: src.signature,
-          loading: true,
-          items: current[src.sourceId]?.items ?? [],
-        },
-      });
-      const sig = src.signature;
-      const sourceId = src.sourceId;
-      void props.core.sources.mePlaylists(sourceId).then((raw) => {
-        if (disposed) return;
-        const latest = untracked(() => remoteState())[sourceId];
-        if (latest?.signature !== sig) return;
-        const list = Array.isArray(raw) ? raw : [];
-        const items = list
-          .map((e: any) => ({ id: String(e?.reference?.id ?? e?.id ?? ""), title: String(e?.title ?? "") }))
-          .filter((e) => e.id && e.title);
-        remoteState.set({
-          ...untracked(() => remoteState()),
-          [sourceId]: { signature: sig, loading: false, items },
-        });
-      }).catch((err) => {
-        if (disposed) return;
-        const latest = untracked(() => remoteState())[sourceId];
-        if (latest?.signature !== sig) return;
-        const msg = String(err);
-        const authRequired = /AUTH_REQUIRED|AUTH_EXPIRED|未登录|登录/i.test(msg);
-        remoteState.set({
-          ...untracked(() => remoteState()),
-          [sourceId]: {
-            signature: sig,
-            loading: false,
-            items: [],
-            authRequired,
-            error: authRequired ? undefined : msg,
-          },
-        });
-      });
-    }
-  });
-
-  const pluginGroups = () => {
-    const groups = new Map<string, {
-      id: string;
-      label: string;
-      logo?: string;
-      loading: boolean;
-      authRequired?: boolean;
-      error?: string;
-      items: SidebarPluginPlaylist[];
-      seenRemoteIds: Set<string>;
-    }>();
-
-    for (const src of playlistSources()) {
-      const state = remoteState()[src.sourceId];
-      const seenRemoteIds = new Set<string>();
-      const items: SidebarPluginPlaylist[] = [];
-      for (const item of state?.items ?? []) {
-        seenRemoteIds.add(item.id);
-        const ref = PluginService.reference(src.sourceId, "playlist", item.id) as EntityRef;
-        items.push({
-          key: `remote:${src.sourceId}:${item.id}`,
-          title: item.title,
-          route: { kind: "playlist", ref },
-          routeRef: ref,
-        });
-      }
-      groups.set(src.sourceId, {
-        id: src.sourceId,
-        label: src.label,
-        logo: src.logo,
-        loading: state?.loading ?? false,
-        authRequired: state?.authRequired,
-        error: state?.error,
-        items,
-        seenRemoteIds,
-      });
-    }
-
-    // Also include any locally favorited plugin playlists not already returned by `me.playlists`.
-    for (const p of mirror.collections()) {
-      if (p.kind !== "plugin") continue;
-      const key = p.sourceId || p.sourceLabel || "plugin";
-      let group = groups.get(key);
-      if (!group) {
-        const src = props.snapshot?.sources.find((s) => s.sourceId === p.sourceId);
-        const pkg = props.snapshot?.packages.find((k) => k.id === src?.pluginId);
-        group = {
-          id: key,
-          label: src?.displayName || pkg?.name || p.sourceLabel || key,
-          logo: pkg?.logo,
-          loading: false,
-          items: [],
-          seenRemoteIds: new Set<string>(),
-        };
-        groups.set(key, group);
-      }
-      if (p.remoteId && group.seenRemoteIds.has(p.remoteId)) continue;
-      const ref = props.core.collections.key(p.id) as EntityRef;
-      group.items.push({
-        key: `local:${p.id}`,
-        title: p.title,
-        route: { kind: "playlist", ref },
-        routeRef: ref,
-      });
-    }
-
-    return [...groups.values()];
-  };
+  const userPlaylists = () => playlists.collections().filter(p => p.kind === "user");
+  const playlistRef = (item: PluginPlaylistItem) =>
+    (item.localOnlyId ? props.core.collections.key(item.localOnlyId) : item.reference) as EntityRef;
 
   return <View class="flex-1 min-h-0">
     <Scroll class="flex-1 min-h-0" contentClass="gap-(--navigation-group-gap)">
@@ -256,7 +100,7 @@ export function PlaylistSidebar(props: {
 
       <View class="gap-(--navigation-row-gap)">
         <SectionLabel label="插件歌单" />
-        <Each of={pluginGroups()} key={(g) => g.id}>
+        <Each of={playlists.groups()} key={(g) => g.id}>
           {(g) => <Collapsible
             open={isExpanded(g().id)}
             reveal
@@ -278,13 +122,13 @@ export function PlaylistSidebar(props: {
               </If>
               <Each of={g().items} key={(p) => p.key}>
                 {(p) => <SidebarItem icon="playlist" label={p().title}
-                  selected={props.current.kind === "playlist" && props.current.ref === p().routeRef}
-                  onPress={() => props.navigate(p().route)} />}
+                  selected={props.current.kind === "playlist" && props.current.ref === playlistRef(p())}
+                  onPress={() => props.navigate({ kind: "playlist", ref: playlistRef(p()) })} />}
               </Each>
             </View>}
           >
             <BaseButton
-              accessibilityLabel={g().label}
+              accessibilityLabel={g().title}
               onPress={() => toggleGroup(g().id)}
               class={`flex-row items-center gap-2 rounded-(--radius) min-h-(--navigation-row-height) px-2 py-0.5 active:bg-muted ${focus}`}
             >
@@ -295,7 +139,7 @@ export function PlaylistSidebar(props: {
                 style={{ fontSize: token("sidebar-text-size"), numberOfLines: 1, textOverflow: "ellipsis" }}
                 class="flex-1 min-w-0 text-sidebar-foreground"
               >
-                {g().label}
+                {g().title}
               </Text>
               <View
                 class="shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none"

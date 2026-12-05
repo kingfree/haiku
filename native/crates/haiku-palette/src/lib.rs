@@ -7,6 +7,7 @@ use material_colors::{
     score::Score,
 };
 use serde::Serialize;
+use std::ops::Range;
 use std::path::Path;
 
 const SAMPLE_SIDE: u32 = 128;
@@ -107,15 +108,22 @@ fn with_min_contrast(
     min_contrast: f64,
     bg: RgbaColor,
 ) -> RgbaColor {
+    let base = RgbaColor::from_hct(hue, chroma, tone, 1.0);
     let mut alpha = base_alpha;
     while alpha < 0.96 {
-        let candidate = RgbaColor::from_hct(hue, chroma, tone, alpha);
+        let candidate = RgbaColor {
+            a: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+            ..base
+        };
         if contrast_ratio(candidate, bg) >= min_contrast {
             return candidate;
         }
         alpha = (alpha + 0.04).min(0.96);
     }
-    RgbaColor::from_hct(hue, chroma, tone, alpha)
+    RgbaColor {
+        a: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+        ..base
+    }
 }
 
 fn hue_distance(a: f64, b: f64) -> f64 {
@@ -226,6 +234,433 @@ pub fn extract_cover_theme_rgba(
         Some(d) => build_cover_theme(d.hue, d.chroma, d.tone, d.average_tone),
         None => cover_theme_from_rgb(20, 22, 25),
     })
+}
+
+// The page's vertical colour story. Each inner stop is the robust OKLab edge colour sampled from
+// the cover's actual dissolve band, so the artwork melts directly into its own edges with no seam
+// or colour halo; the outer stops gently extend toward an airy top and a grounded deep bottom.
+const EDGE_SKIP_Y: f64 = 0.02;
+const EDGE_SKIP_X: f64 = 0.04;
+const TOP_EDGE_BAND: f64 = 0.12;
+const BOTTOM_EDGE_BAND: f64 = 0.14;
+const PALE_LIGHTNESS: f64 = 0.93;
+const DEEP_LIGHTNESS: f64 = 0.20;
+
+fn linear(v: u8) -> f64 {
+    let v = f64::from(v) / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn encoded(v: f64) -> u8 {
+    let v = v.clamp(0.0, 1.0);
+    let s = if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    (s * 255.0).round() as u8
+}
+
+fn oklab([r, g, b]: [f64; 3]) -> [f64; 3] {
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ]
+}
+
+fn linear_from_oklab([lightness, a, b]: [f64; 3]) -> [f64; 3] {
+    let l = (lightness + 0.3963377774 * a + 0.2158037573 * b).powi(3);
+    let m = (lightness - 0.1055613458 * a - 0.0638541728 * b).powi(3);
+    let s = (lightness - 0.0894841775 * a - 1.2914855480 * b).powi(3);
+    [
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    ]
+}
+
+fn in_srgb_gamut([r, g, b]: [f64; 3]) -> bool {
+    (0.0..=1.0).contains(&r) && (0.0..=1.0).contains(&g) && (0.0..=1.0).contains(&b)
+}
+
+fn oklab_of(color: RgbaColor) -> [f64; 3] {
+    oklab([color.r, color.g, color.b].map(linear))
+}
+
+/// Convert OKLab to sRGB with soft chroma gamut projection so hue never shifts into colour bands.
+fn from_oklab([l, a, b]: [f64; 3]) -> RgbaColor {
+    let l = l.clamp(0.0, 1.0);
+    let mut rgb = linear_from_oklab([l, a, b]);
+    if !in_srgb_gamut(rgb) {
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..16 {
+            let mid = (lo + hi) * 0.5;
+            if in_srgb_gamut(linear_from_oklab([l, a * mid, b * mid])) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        rgb = linear_from_oklab([l, a * lo, b * lo]);
+    }
+    let [r, g, b] = rgb.map(encoded);
+    RgbaColor::new(r, g, b, 255)
+}
+
+/// A colour's OKLCH components: lightness, chroma and hue in degrees.
+fn oklch(color: RgbaColor) -> (f64, f64, f64) {
+    let [lightness, a, b] = oklab_of(color);
+    (lightness, a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
+}
+
+fn from_oklch(lightness: f64, chroma: f64, hue: f64) -> RgbaColor {
+    let (sin, cos) = hue.to_radians().sin_cos();
+    from_oklab([lightness, chroma * cos, chroma * sin])
+}
+
+/// Ease-out curve for the upper ramp segment (`top -> cover_top`): arrives with zero slope at the
+/// cover's top edge (`f'(1) = 0`) so no Mach-band crease appears where the artwork begins.
+pub fn ease_top(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    (t * std::f64::consts::FRAC_PI_2).sin()
+}
+
+/// C1 smoothstep curve for middle and lyrics transition segments: zero slope at both ends.
+pub fn ease_smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// C1 curve for the lower ramp segment (`cover_bottom -> bottom`): departs with zero slope at the
+/// cover's bottom dissolve (`f'(0) = 0`) and settles early enough that controls sit on a clean base.
+pub fn ease_bottom(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    let u = t * (2.0 - t);
+    u * u
+}
+
+/// The colour `t` of the way from `from` to `to`, interpolated in OKLab so a long step from pale
+/// to near-black grades evenly instead of staying light and then dropping off a cliff.
+pub fn mix(from: RgbaColor, to: RgbaColor, t: f64) -> RgbaColor {
+    let (a, b) = (oklab_of(from), oklab_of(to));
+    let t = t.clamp(0.0, 1.0);
+    from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t))
+}
+
+/// Overall cover chromaticity and hue in OKLab, weighted slightly toward chromatic pixels so
+/// near-neutral edges can borrow a subtle harmonious tint without amplifying gray-noise hue.
+fn cover_accent_oklab(pixels: &[u8], width: u32, height: u32) -> (f64, f64) {
+    let step = (((u64::from(width) * u64::from(height)) / 16384).max(1) as f64)
+        .sqrt()
+        .ceil() as usize;
+    let step = step.max(1);
+    let (mut sum_a, mut sum_b, mut sum_w, mut chroma_sum, mut count) = (0.0, 0.0, 0.0, 0.0, 0u64);
+    for y in (0..height as usize).step_by(step) {
+        for x in (0..width as usize).step_by(step) {
+            let pixel = &pixels[(y * width as usize + x) * 4..][..4];
+            if pixel[3] >= MIN_ALPHA {
+                let [_, a, b] = oklab([linear(pixel[0]), linear(pixel[1]), linear(pixel[2])]);
+                let c = a.hypot(b);
+                let w = 0.1 + c * 6.0;
+                sum_a += a * w;
+                sum_b += b * w;
+                sum_w += w;
+                chroma_sum += c;
+                count += 1;
+            }
+        }
+    }
+    if count == 0 || sum_w == 0.0 {
+        return (0.0, 0.0);
+    }
+    let avg_chroma = chroma_sum / count as f64;
+    let hue = (sum_b / sum_w).atan2(sum_a / sum_w).to_degrees().rem_euclid(360.0);
+    (avg_chroma, hue)
+}
+
+/// Robust OKLab edge colour for a horizontal band of the cover.
+///
+/// Unlike independent R/G/B channel medians (which can invent non-existent hues on split edges),
+/// two-pass Huber-reweighted OKLab averaging always produces a natural colour from the edge while
+/// rejecting isolated logos, watermarks, and text lines.
+fn edge_oklab(
+    pixels: &[u8],
+    width: u32,
+    columns: Range<u32>,
+    rows: Range<u32>,
+    outer_is_start: bool,
+) -> Option<[f64; 3]> {
+    let row_count = rows.end.saturating_sub(rows.start);
+    let col_count = columns.end.saturating_sub(columns.start);
+    if row_count == 0 || col_count == 0 {
+        return None;
+    }
+    let step_x = (col_count / 96).max(1) as usize;
+    let step_y = (row_count / 32).max(1) as usize;
+    let mut samples: Vec<([f64; 3], f64)> = Vec::new();
+    let denom_y = (row_count.saturating_sub(1)).max(1) as f64;
+    for y in (rows.start..rows.end).step_by(step_y) {
+        let t = if outer_is_start {
+            f64::from(y - rows.start) / denom_y
+        } else {
+            f64::from(rows.end - 1 - y) / denom_y
+        };
+        // Weight pixels closer to the dissolve edge heavier so the seam matches the fade-out zone.
+        let row_w = 1.0 - 0.55 * t;
+        for x in (columns.start..columns.end).step_by(step_x) {
+            let pixel = &pixels[((y * width + x) * 4) as usize..][..4];
+            if pixel[3] >= MIN_ALPHA {
+                let lab = oklab([linear(pixel[0]), linear(pixel[1]), linear(pixel[2])]);
+                samples.push((lab, row_w));
+            }
+        }
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let mut mean = [0.0; 3];
+    let mut total_w = 0.0;
+    for &(lab, w) in &samples {
+        for c in 0..3 {
+            mean[c] += lab[c] * w;
+        }
+        total_w += w;
+    }
+    for c in 0..3 {
+        mean[c] /= total_w;
+    }
+    // Second pass: down-weight high-contrast outliers (text/logos/borders) in OKLab distance.
+    let mut robust = [0.0; 3];
+    let mut robust_w = 0.0;
+    for &(lab, w) in &samples {
+        let d2 = (lab[0] - mean[0]).powi(2)
+            + (lab[1] - mean[1]).powi(2)
+            + (lab[2] - mean[2]).powi(2);
+        let rw = w / (1.0 + d2 / (0.14 * 0.14));
+        for c in 0..3 {
+            robust[c] += lab[c] * rw;
+        }
+        robust_w += rw;
+    }
+    if robust_w <= 0.0 {
+        return Some(mean);
+    }
+    Some(robust.map(|v| v / robust_w))
+}
+
+/// The cover's vertical colour story: four stops from the top of the page to the bottom.
+/// Interpolated between them the ramp has no horizontal structure at all, so nothing of the
+/// artwork survives as a streak.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct CoverRamp {
+    /// A pale tint of the cover's top edge, for the top of the page.
+    pub top: RgbaColor,
+    /// The cover's own top edge.
+    pub cover_top: RgbaColor,
+    /// The cover's own bottom edge.
+    pub cover_bottom: RgbaColor,
+    /// A deep shade of the cover's bottom edge, for the bottom of the page.
+    pub bottom: RgbaColor,
+}
+
+impl CoverRamp {
+    /// The ramp's colour `t` of the way along one of its three segments: 0 above the cover,
+    /// 1 across it, 2 below it — matching the eased textures drawn on screen.
+    pub fn at(&self, segment: usize, t: f64) -> RgbaColor {
+        let stops = [self.top, self.cover_top, self.cover_bottom, self.bottom];
+        let eased = match segment {
+            0 => ease_top(t),
+            2 => ease_bottom(t),
+            _ => ease_smooth(t),
+        };
+        mix(stops[segment], stops[segment + 1], eased)
+    }
+
+    /// Soft full-height vertical wash `(top, bottom)` for the lyrics page aligned with the cover's
+    /// overall brightness and main hue, keeping horizontal swipes from the cover page seamless.
+    pub fn lyrics_stops(&self) -> (RgbaColor, RgbaColor) {
+        let (outer_top_l, outer_top_c, outer_top_h) = oklch(self.top);
+        let (ct_l, ct_c, ct_h) = oklch(self.cover_top);
+        let (cb_l, cb_c, cb_h) = oklch(self.cover_bottom);
+        let (bot_l, bot_c, bot_h) = oklch(self.bottom);
+        let cover_lightness = (ct_l + cb_l) * 0.5;
+        if cover_lightness >= 0.55 {
+            // Light/bright cover: match the cover page's airy top and glide gently into a soft,
+            // luminous wash carrying the cover's lower hue so the whole page stays light and calm.
+            let top = self.top;
+            let end_l = (outer_top_l - 0.09).clamp(0.75, 0.84);
+            let end_c = cb_c.max(ct_c * 0.6).min(0.048);
+            let end_h = if cb_c < 0.015 { outer_top_h } else { cb_h };
+            (top, from_oklch(end_l, end_c, end_h))
+        } else {
+            // Dark/moody cover: keep a softly lifted deep top gliding smoothly into `bottom`.
+            let top_l = outer_top_l.clamp(0.28, 0.42);
+            let top_olive = (65.0..=130.0).contains(&outer_top_h);
+            let top_c = outer_top_c
+                .max(ct_c * 0.55)
+                .min(if top_olive { 0.042 } else { 0.060 });
+            let end_l = bot_l.clamp(0.18, 0.28);
+            let end_olive = (65.0..=130.0).contains(&bot_h);
+            let end_c = bot_c.min(if end_olive { 0.036 } else { 0.064 });
+            (
+                from_oklch(top_l, top_c, if ct_c < 0.015 { outer_top_h } else { ct_h }),
+                from_oklch(end_l, end_c, bot_h),
+            )
+        }
+    }
+}
+
+/// The ramp a player without a cover falls back to: one neutral surface from top to bottom.
+pub fn fallback_ramp() -> CoverRamp {
+    let surface = RgbaColor::new(20, 22, 25, 255);
+    CoverRamp {
+        top: surface,
+        cover_top: surface,
+        cover_bottom: surface,
+        bottom: surface,
+    }
+}
+
+/// Blend two hues cleanly along the shortest angular arc, weighted by `t` in `0..=1`.
+fn blend_hue(a: f64, b: f64, t: f64) -> f64 {
+    let diff = (b - a + 540.0).rem_euclid(360.0) - 180.0;
+    (a + diff * t.clamp(0.0, 1.0)).rem_euclid(360.0)
+}
+
+/// Four stops from the cover's own top and bottom edges, extended softly into a harmonious top
+/// and a deep grounded bottom without harsh fog bands or colour jumps.
+pub fn extract_cover_ramp_rgba(width: u32, height: u32, pixels: &[u8]) -> Result<CoverRamp, String> {
+    let expected_len = u64::from(width)
+        .checked_mul(u64::from(height))
+        .and_then(|length| length.checked_mul(4));
+    if width == 0 || height == 0 || expected_len != Some(pixels.len() as u64) {
+        return Err("Invalid RGBA dimensions".into());
+    }
+    let skip_y = ((f64::from(height) * EDGE_SKIP_Y).round() as u32).min(height / 8);
+    let skip_x = ((f64::from(width) * EDGE_SKIP_X).round() as u32).min(width / 6);
+    let top_depth = (f64::from(height) * TOP_EDGE_BAND).round().max(1.0) as u32;
+    let bot_depth = (f64::from(height) * BOTTOM_EDGE_BAND).round().max(1.0) as u32;
+    let columns = skip_x..width.saturating_sub(skip_x).max(skip_x + 1).min(width);
+    let top = edge_oklab(
+        pixels,
+        width,
+        columns.clone(),
+        skip_y..(skip_y + top_depth).min(height),
+        true,
+    );
+    let bottom = edge_oklab(
+        pixels,
+        width,
+        columns,
+        height.saturating_sub(skip_y + bot_depth)..height.saturating_sub(skip_y),
+        false,
+    );
+    let neutral = [0.5, 0.0, 0.0];
+    let (top_lab, bottom_lab) = (
+        top.or(bottom).unwrap_or(neutral),
+        bottom.or(top).unwrap_or(neutral),
+    );
+    let (cover_top, cover_bottom) = (from_oklab(top_lab), from_oklab(bottom_lab));
+    let (top_l, top_c, top_h) = oklch(cover_top);
+    let (bot_l, bot_c, bot_h) = oklch(cover_bottom);
+    let (whole_c, whole_h) = cover_accent_oklab(pixels, width, height);
+
+    // Near-neutral edges inherit hue gently from the whole cover instead of amplifying gray noise.
+    let resolve_hue = |edge_c: f64, edge_h: f64| {
+        if whole_c < 0.015 && edge_c < 0.015 {
+            edge_h
+        } else {
+            blend_hue(whole_h, edge_h, (edge_c / 0.025).clamp(0.0, 1.0))
+        }
+    };
+    let outer_top_h = resolve_hue(top_c, top_h);
+    let outer_bot_h = resolve_hue(bot_c, bot_h);
+
+    // Proportional top lift: light/mid covers open airy like paper; dark covers lift gently so
+    // they never get a glaring bright fog band across the header.
+    let top_lift = if top_l >= 0.48 {
+        ((PALE_LIGHTNESS - top_l) * 0.65).clamp(0.0, 0.36)
+    } else {
+        (0.10 + 0.24 * (top_l / 0.48)).min((PALE_LIGHTNESS - top_l).max(0.0))
+    };
+    let outer_top_l = (top_l + top_lift).min(PALE_LIGHTNESS);
+    let outer_top_c = if whole_c < 0.015 && top_c < 0.015 {
+        0.0
+    } else {
+        let base_c = top_c.max(whole_c * 0.35);
+        // Very light paper tones need softer chroma; darker slate tops can hold slightly more.
+        let cap = if outer_top_l > 0.78 { 0.028 } else { 0.042 };
+        (base_c * 0.55).min(cap)
+    };
+
+    // Keep very light/pastel bottoms airy so controls stay crisp dark-on-light; ground colourful
+    // and darker bottoms cleanly while restraining dark-yellow/olive chroma so it stays rich espresso
+    // rather than muddy brown.
+    let outer_bot_l = if bot_l >= 0.78 {
+        (bot_l - 0.12).clamp(0.70, 0.84)
+    } else if bot_l > DEEP_LIGHTNESS {
+        (bot_l * 0.34).clamp(0.15, 0.27)
+    } else {
+        (bot_l - 0.04).max(0.10)
+    };
+    let outer_bot_c = if whole_c < 0.015 && bot_c < 0.015 {
+        0.0
+    } else {
+        let base_c = bot_c.max(whole_c * 0.35);
+        let olive_band = outer_bot_l < 0.45 && (65.0..=130.0).contains(&outer_bot_h);
+        let cap = if outer_bot_l >= 0.65 {
+            0.036
+        } else if olive_band {
+            0.036
+        } else {
+            0.064
+        };
+        (base_c * 0.72).min(cap)
+    };
+
+    Ok(CoverRamp {
+        top: from_oklch(outer_top_l, outer_top_c, outer_top_h),
+        cover_top,
+        cover_bottom,
+        bottom: from_oklch(outer_bot_l, outer_bot_c, outer_bot_h),
+    })
+}
+
+/// An ink that reads over every surface in `surfaces`: near-white or near-black, whichever keeps
+/// more contrast across all of them, tinted with the hue of the first so it belongs to the ramp it
+/// sits on. The opacity climbs from `base_alpha` until it clears `min_contrast` everywhere.
+///
+/// # Panics
+///
+/// Panics when `surfaces` is empty: an ink needs something to be drawn on.
+pub fn ink_over(surfaces: &[RgbaColor], base_alpha: f64, min_contrast: f64) -> RgbaColor {
+    let first = surfaces.first().copied().expect("an ink needs a surface to sit on");
+    let hct = Hct::new(Rgb::new(first.r, first.g, first.b));
+    let (hue, chroma) = (hct.get_hue(), hct.get_chroma());
+    // Restrained hue tint keeps light ink crisp near-white and dark ink clean charcoal, avoiding
+    // muddy yellow/brown staining on saturated covers.
+    let light_tint = if chroma < 6.0 { 0.0 } else { (chroma * 0.12).min(5.0) };
+    let dark_tint = if chroma < 6.0 { 0.0 } else { (chroma * 0.16).min(7.0) };
+    let worst = |tone: f64, tint: f64| {
+        surfaces
+            .iter()
+            .map(|surface| contrast_ratio(RgbaColor::from_hct(hue, tint, tone, 1.0), *surface))
+            .fold(f64::MAX, f64::min)
+    };
+    let (tone, tint) = if worst(98.5, light_tint) * 1.25 >= worst(10.0, dark_tint) {
+        (98.5, light_tint)
+    } else {
+        (10.0, dark_tint)
+    };
+    surfaces
+        .iter()
+        .map(|surface| with_min_contrast(hue, tint, tone, base_alpha, min_contrast, *surface))
+        .max_by_key(|ink| ink.a)
+        .expect("an ink needs a surface to sit on")
 }
 
 /// The cover's visual dominant color in HCT, with the population-weighted average tone.
@@ -340,7 +775,8 @@ fn dominant_rgba(width: u32, height: u32, pixels: &[u8]) -> Result<Option<Domina
     Ok(Some(Dominant { hue, chroma, tone, average_tone }))
 }
 
-fn decode_limited<R: std::io::BufRead + std::io::Seek>(
+/// Decodes artwork under the same size and memory limits as palette extraction.
+pub fn decode_cover<R: std::io::BufRead + std::io::Seek>(
     mut reader: image::ImageReader<R>,
 ) -> Result<image::RgbaImage, String> {
     let mut limits = image::Limits::default();
@@ -357,7 +793,7 @@ pub fn extract_cover_theme_file(path: impl AsRef<Path>) -> Result<CoverTheme, St
         .map_err(|e| e.to_string())?
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    let image = decode_limited(reader)?;
+    let image = decode_cover(reader)?;
     extract_cover_theme_rgba(image.width(), image.height(), image.as_raw())
 }
 
@@ -404,7 +840,7 @@ pub fn extract_cover_sky_bytes(bytes: &[u8]) -> Result<Option<CoverSky>, String>
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    let image = decode_limited(reader)?;
+    let image = decode_cover(reader)?;
     extract_cover_sky_rgba(image.width(), image.height(), image.as_raw())
 }
 

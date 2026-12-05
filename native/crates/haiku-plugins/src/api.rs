@@ -221,9 +221,12 @@ impl SourceApi {
     fn track_value(&self, mut value: Value) -> Option<Track> {
         if let Some(object) = value.as_object_mut() {
             object.insert("source".into(), json!(self.source.record.source_id));
+            // 禁止远端插件注入宿主本地文件路径，防止任意文件读取。
+            object.remove("localPath");
         }
         match serde_json::from_value::<Track>(value) {
             Ok(mut track) => {
+                track.local_path = None;
                 track.cover = self.cover(track.cover.as_deref());
                 Some(track)
             }
@@ -334,6 +337,11 @@ impl SourceApi {
             first?
         };
         let mut streams: Vec<Stream> = serde_json::from_value(value)?;
+        streams.retain(|s| {
+            reqwest::Url::parse(&s.url)
+                .map(|u| matches!(u.scheme(), "http" | "https"))
+                .unwrap_or(false)
+        });
         let defaults = self
             .source
             .descriptor()
@@ -343,7 +351,10 @@ impl SourceApi {
             .unwrap_or_default();
         for stream in &mut streams {
             let mut headers = defaults.clone();
-            headers.append(&mut stream.headers);
+            for (k, v) in std::mem::take(&mut stream.headers) {
+                headers.retain(|dk, _| !dk.eq_ignore_ascii_case(&k));
+                headers.insert(k, v);
+            }
             stream.headers = headers;
         }
         Ok(streams)

@@ -178,6 +178,7 @@ fn client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(Duration::from_secs(30))
             .build()
             .unwrap_or_default()
     })

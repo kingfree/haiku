@@ -431,19 +431,14 @@ struct Engine {
     active: Arc<Mutex<AbortHandle>>,
     context: AsyncContext,
     runtime: AsyncRuntime,
-    deadline: Arc<Mutex<Instant>>,
+    deadline: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Engine {
-    #[cfg(test)]
-    async fn new(stop: Arc<Stop>) -> Result<Self, JsError> {
-        Self::configured(stop, RuntimeOptions::default()).await
-    }
-
     async fn configured(stop: Arc<Stop>, options: RuntimeOptions) -> Result<Self, JsError> {
         let runtime =
             AsyncRuntime::new().map_err(|error| JsError::new("RuntimeError", error.to_string()))?;
-        let deadline = Arc::new(Mutex::new(Instant::now() + LOAD_TIMEOUT));
+        let deadline = Arc::new(Mutex::new(Some(Instant::now() + LOAD_TIMEOUT)));
         let limit = deadline.clone();
         let active = Arc::new(Mutex::new(AbortHandle::default()));
         let interrupt = active.clone();
@@ -451,7 +446,10 @@ impl Engine {
             .set_interrupt_handler(Some(Box::new(move || {
                 stop.requested.load(Ordering::Acquire)
                     || interrupt.lock().unwrap().is_aborted()
-                    || Instant::now() >= *limit.lock().unwrap()
+                    || limit
+                        .lock()
+                        .unwrap()
+                        .is_some_and(|bound| Instant::now() >= bound)
             })))
             .await;
         let sources = loader::SharedSources::default();
@@ -769,7 +767,7 @@ async fn worker(
         }
         let result = if let Some(vm) = engine.as_mut() {
             *vm.active.lock().unwrap() = command.abort.clone();
-            *vm.deadline.lock().unwrap() = command.deadline;
+            *vm.deadline.lock().unwrap() = Some(command.deadline);
             let result = if command.abort.is_aborted() {
                 Err(JsError::new("AbortError", "Call aborted"))
             } else if Instant::now() >= command.deadline {
@@ -787,6 +785,9 @@ async fn worker(
             *vm.active.lock().unwrap() = AbortHandle::default();
             if command.abort.is_aborted() {
                 if let Some(controller) = vm.controller.take() {
+                    // 给 abort 监听器设置独立短截止时间，防止监听器死循环卡死 VM。
+                    *vm.deadline.lock().unwrap() =
+                        Some(Instant::now() + Duration::from_secs(2));
                     vm.context
                         .with(|ctx| {
                             if let Ok(controller) = controller.restore(&ctx)
@@ -798,13 +799,18 @@ async fn worker(
                         })
                         .await;
                 }
+                // 清空截止时间，避免 30s 后空闲微任务或定时器触发 interrupt 误杀健康 VM。
+                *vm.deadline.lock().unwrap() = None;
                 Err(JsError::new("AbortError", "Call aborted"))
-            } else if stop.requested.load(Ordering::Acquire) {
-                Err(JsError::new("ShutdownError", "VM is shutting down"))
-            } else if Instant::now() >= command.deadline {
-                Err(timeout_error())
             } else {
-                result
+                *vm.deadline.lock().unwrap() = None;
+                if stop.requested.load(Ordering::Acquire) {
+                    Err(JsError::new("ShutdownError", "VM is shutting down"))
+                } else if Instant::now() >= command.deadline {
+                    Err(timeout_error())
+                } else {
+                    result
+                }
             }
         } else {
             Err(JsError::new(

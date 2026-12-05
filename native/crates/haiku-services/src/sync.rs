@@ -40,7 +40,7 @@ impl Secrets for MemorySecrets {
     }
 }
 pub struct SystemSecrets;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 impl Secrets for SystemSecrets {
     fn read(&self) -> Result<Option<String>> {
         match security_framework::passwords::get_generic_password("Haiku NSH", "github_pat") {
@@ -64,7 +64,7 @@ impl Secrets for SystemSecrets {
         }
     }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 impl Secrets for SystemSecrets {
     fn read(&self) -> Result<Option<String>> {
         Ok(None)
@@ -118,6 +118,7 @@ struct State {
     status: Status,
     closed: bool,
     cycle: u64,
+    last_pushed: bool,
     last_result: Result<()>,
     progress: BTreeMap<String, Value>,
 }
@@ -193,6 +194,7 @@ impl Service {
                 status: status.clone(),
                 closed: false,
                 cycle: 0,
+                last_pushed: false,
                 last_result: Ok(()),
                 progress,
             }),
@@ -333,6 +335,13 @@ impl Service {
         }
         self.publish(&state);
     }
+    async fn github_username(&self, session: &Session) -> Result<String> {
+        self.raw(session, "GET", "/user", None).await?["login"]
+            .as_str()
+            .filter(|login| !login.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| "GitHub 用户信息异常".into())
+    }
     /// Validate then store a PAT; failed validation preserves the previous credential.
     pub async fn set_token(&self, token: String) -> Result<()> {
         let token = token.trim().to_owned();
@@ -342,18 +351,14 @@ impl Service {
         let mut session = self.begin()?;
         session.token = token.clone();
         let _gate = self.gate.lock().await;
-        let result = self.raw(&session, "GET", "/user", None).await;
-        let result = result.and_then(|user| {
+        let result = self.github_username(&session).await;
+        let result = result.and_then(|username| {
             let mut state = self.state.lock().unwrap();
             Self::check(&state, session.epoch)?;
-            let username = user["login"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .ok_or("GitHub 用户信息异常")?;
             self.secrets.write(Some(&token))?;
             state.session.token = token;
             state.status.connected = true;
-            state.status.username = username.into();
+            state.status.username = username;
             self.publish(&state);
             Ok(())
         });
@@ -460,7 +465,7 @@ impl Service {
         {
             let mut state = self.state.lock().unwrap();
             Self::check(&state, session.epoch)?;
-            if cycle != state.cycle {
+            if cycle != state.cycle && (pull_only || state.last_pushed) {
                 return state.last_result.clone();
             }
             if state.status.busy {
@@ -475,6 +480,7 @@ impl Service {
             let mut state = self.state.lock().unwrap();
             if Self::check(&state, session.epoch).is_ok() {
                 state.cycle += 1;
+                state.last_pushed = !pull_only && result.is_ok();
                 state.last_result = result.clone();
                 if result.is_ok() {
                     state.status.last_synced = now();
@@ -627,6 +633,7 @@ async fn run(weak: Weak<Service>) {
     let mut pull = Instant::now() + service.options.poll;
     let mut push = pull;
     let mut retry = Instant::now();
+    let mut profile_retry = Instant::now();
     let mut failures: u32 = 0;
     drop(service);
     loop {
@@ -643,6 +650,19 @@ async fn run(weak: Weak<Service>) {
             && !snapshot.paused;
         let deadline = if pending { pull.min(push) } else { pull }.max(retry);
         tokio::select! {
+            _ = tokio::time::sleep_until(profile_retry), if snapshot.connected && snapshot.username.is_empty() && !snapshot.busy => {
+                let session = service.state.lock().unwrap().session.clone();
+                if let Ok(username) = service.github_username(&session).await {
+                    let mut state = service.state.lock().unwrap();
+                    if Service::check(&state, session.epoch).is_ok() {
+                        state.status.username = username;
+                        service.publish(&state);
+                    }
+                }
+                // Profile availability must not pause Gist sync when GitHub is unreachable.
+                profile_retry = Instant::now() + service.options.poll;
+                continue;
+            },
             _ = config.changed() => {
                 config.borrow_and_update();
                 let snapshot = service.snapshot();

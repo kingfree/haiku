@@ -1,5 +1,5 @@
-import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
-import { LibraryService } from "haiku/native";
+import { downloadSettings } from "../state/downloadSettings";
+import { Scroll, Text, View } from "nsh";
 import type { createSettings } from "../state/settings";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/LibraryControls";
@@ -11,48 +11,9 @@ import {
 } from "../ui/SettingsControls";
 import { Dialog } from "../ui/Surfaces";
 
-interface DirectoryProgress {
-  running: boolean; total: number; completed: number; moved: number; errors: string[];
-}
-
 /** New jobs use durable download preferences; existing jobs retain their destination. */
 export function DownloadSettings(props: { settings: ReturnType<typeof createSettings>; initialDirectory?: string }) {
-  const value = () => props.settings.value()!;
-  const directory = signal(props.initialDirectory ?? value().downloadDir), naming = signal(value().downloadNaming);
-  const error = signal("");
-  const confirming = signal(!!props.initialDirectory), busy = signal(false);
-  const progress = signal<DirectoryProgress>({ running: false, total: 0, completed: 0, moved: 0, errors: [] as string[] });
-  const reported = signal(false);
-  effect(() => {
-    const core = props.settings.core();
-    if (!core) return;
-    progress.set(core.downloads.directorySnapshot() as DirectoryProgress);
-    cleanup(core.downloads.onDirectoryChange(next => progress.set(next as DirectoryProgress)));
-  });
-  async function changeDirectory(mode: "move" | "keep") {
-    const core = props.settings.core();
-    if (!core) return;
-    busy.set(true); error.set(""); reported.set(false);
-    try {
-      progress.set(await core.downloads.changeDirectory(directory(), mode) as DirectoryProgress);
-      directory.set(value().downloadDir);
-      confirming.set(false); reported.set(true);
-    } catch (e) { error.set(String(e)); } finally { busy.set(false); }
-  }
-  const modes = [
-    { value: "none", title: "不保存" }, { value: "embed", title: "嵌入音频" },
-    { value: "sidecar", title: "独立文件" }, { value: "both", title: "嵌入与独立文件" },
-  ];
-  async function pickDirectory() {
-    try {
-      const folders = await LibraryService.pickFolders();
-      if (folders[0]) {
-        directory.set(folders[0]);
-        confirming.set(true);
-      }
-      error.set("");
-    } catch (e) { error.set(String(e)); }
-  }
+  const { value, directory, naming, error, confirming, busy, progress, reported, changeDirectory, modes, pickDirectory } = downloadSettings(props);
   return <View testID="download-settings" class="flex-col gap-5">
     <SettingSection title="下载位置" description="新任务使用下列设置。更换目录时，可选择移动已有文件或保留原位置。">
       <SettingCardBlock>
