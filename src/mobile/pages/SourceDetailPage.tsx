@@ -56,7 +56,7 @@ export function SourceDetailPage(props: {
         return <DetailSong palette={palette()} showCover={showTrackCover()} track={track()} index={index()} playing={playing() === key()} actions={actions} play={() => void d.act(() => props.core.player.play(d.tracks(), index()))} />;
       }}
     </List>
-    <RefreshIndicator top={safeArea().top + token("mobile-detail-bar-height")} pull={refresh.pull} refreshing={refresh.refreshing()} />
+    <RefreshIndicator top={safeArea().top + token("mobile-detail-bar-height")} pull={refresh.pull} scroll={scroll} refreshing={refresh.refreshing()} />
     <DetailStickyBar title={title()} scroll={scroll} palette={palette()} back={props.back} />
     <TrackMenus palette={palette()} actions={actions} queue={props.queue} />
   </View>;

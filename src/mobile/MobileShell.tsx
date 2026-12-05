@@ -6,7 +6,7 @@ import { LIQUID_DOCK_BOTTOM_GAP, LIQUID_DOCK_HEIGHT, LIQUID_DOCK_LIFT, LIQUID_DO
 import { NavBar, navBarHeight, ScrollBackplate } from "./ui/kit";
 import { SettingsScreen } from "./pages/settings";
 import type { SettingsContext } from "./pages/settings/context";
-import { cleanup, computed, createAnimatedValue, effect, Image, nativeComponent, pixelRatio, platform, reduceMotion, safeArea, token, Scroll, signal, Text, View, windowSize, type AnimatedNode, type ScrollRef } from "nsh";
+import { cleanup, colorScheme, computed, createAnimatedValue, effect, Image, nativeComponent, platform, reduceMotion, safeArea, token, Scroll, signal, Text, View, windowSize, type AnimatedNode, type PanEvent } from "nsh";
 import { hexToOklch } from "../ui/theme/palette";
 import { Button, createNavStack, NavPage, NavStack, type StatusBar } from "nsh/base";
 import { BackHandler, Haptics } from "nsh/mobile";
@@ -119,16 +119,11 @@ function SubSwitcher(p: {
         outputRange: [0.76, 1],
         extrapolate: "clamp",
       }));
-      const translateY = computed(() => weight().interpolate({
-        inputRange: [0, 1],
-        outputRange: [1.5, 0],
-        extrapolate: "clamp",
-      }));
       return <Button role="tab" selected={active()} accessibilityLabel={label()} onPress={() => p.select(idx)}
         onLayout={e => recordFrame(idx, e.bounds.origin.x, e.bounds.size.width)}
         class={`h-11 justify-center active:opacity-60 ${focus}`}>
         <View class="items-center justify-center"
-          style={{ transformOrigin: "center bottom", transform: [{ translateY: translateY() }, { scale: scale() }] }}>
+          style={{ transformOrigin: "center center", transform: [{ scale: scale() }] }}>
           <Text class="text-[22px] font-medium text-muted-foreground"
             style={{ lineHeight: 28, numberOfLines: 1, opacity: inactiveOpacity() }}>{label()}</Text>
           <Text class="absolute text-[22px] font-bold text-foreground"
@@ -146,19 +141,83 @@ function SubSwitcher(p: {
   </View>;
 }
 
+function createSubPager(
+  page: () => number,
+  width: () => number,
+  onSelect: (next: number) => void,
+  onReveal: () => void,
+) {
+  const baseX = createAnimatedValue(0);
+  const dragX = createAnimatedValue(0);
+  const rawX = baseX.add(dragX);
+  const translateX = computed(() => {
+    const w = Math.max(1, width());
+    return rawX.interpolate({ inputRange: [-w, 0], outputRange: [-w, 0], extrapolate: "clamp" });
+  });
+  const progress = computed(() => {
+    const w = Math.max(1, width());
+    return translateX().interpolate({ inputRange: [-w, 0], outputRange: [1, 0], extrapolate: "clamp" });
+  });
+
+  function goTo(next: number, animated = true) {
+    dragX.set(0);
+    const target = -next * width();
+    if (!animated || reduceMotion()) baseX.set(target);
+    else void baseX.spring(target, { stiffness: 380, damping: 34, mass: 1 });
+  }
+
+  function onPanStart() {
+    onReveal();
+  }
+
+  function onPanEnd(e: PanEvent) {
+    const w = Math.max(1, width());
+    const start = page();
+    const cur = Math.max(-w, Math.min(0, -start * w + e.translation.x));
+    baseX.set(cur);
+    dragX.set(0);
+    let next = start;
+    if (!e.cancelled) {
+      if (start === 0 && (e.translation.x < -w * 0.25 || e.velocity.x < -420)) next = 1;
+      else if (start === 1 && (e.translation.x > w * 0.25 || e.velocity.x > 420)) next = 0;
+    }
+    if (reduceMotion()) baseX.set(-next * w);
+    else void baseX.spring(-next * w, { stiffness: 380, damping: 34, mass: 1 });
+    if (next !== start) {
+      Haptics.selection();
+      onSelect(next);
+    }
+  }
+
+  return {
+    dragX,
+    translateX,
+    progress,
+    goTo,
+    // Fail quickly on vertical movement so inner pull-to-refresh is never cancelled by diagonal thumb drift.
+    panActivation: () => ({
+      activeOffsetX: 18,
+      failOffsetY: 8,
+      direction: (page() === 0 ? "left" : "right") as "left" | "right",
+    }),
+    onPanStart,
+    onPanEnd,
+  };
+}
+
 function Home(p: {
   core: Core; snapshot: PluginSnapshot; active: boolean; bottom: number; settingsContext: SettingsContext;
   dockCollapse: AnimatedNode; onDockCollapsed: (collapsed: boolean) => void; push: (route: MobileRoute) => void;
 }) {
   const tab = signal(0), discoverSub = signal(0), librarySub = signal(0), creatingPlaylist = signal(false);
+  // Lazy-mount secondary tabs and sub-pages on first visit so launch only attaches the active tab's view tree.
+  const mounted = signal(1);
+  const isMounted = (slot: number) => (mounted() & (1 << slot)) !== 0;
+  function markMounted(slot: number) {
+    const bit = 1 << slot;
+    if ((mounted() & bit) === 0) mounted.set(mounted() | bit);
+  }
   const pagerWidth = signal(windowSize().width);
-  const discoverOffset = createAnimatedValue(0), libraryOffset = createAnimatedValue(0);
-  let discoverPager: ScrollRef | undefined, libraryPager: ScrollRef | undefined;
-
-  const discoverProgress = computed(() =>
-    discoverOffset.interpolate({ inputRange: [0, Math.max(1, pagerWidth())], outputRange: [0, 1], extrapolate: "clamp" }));
-  const libraryProgress = computed(() =>
-    libraryOffset.interpolate({ inputRange: [0, Math.max(1, pagerWidth())], outputRange: [0, 1], extrapolate: "clamp" }));
 
   const sources = useSource(p, undefined, "homeSourceId");
   const current = () => sources.available().find(s => s.id === sources.selected());
@@ -168,54 +227,63 @@ function Home(p: {
   const active = (slot: number) => p.active && activeSlot() === slot;
   const selectedScroll = () => scrolls[activeSlot()];
 
+  const discoverPager = createSubPager(
+    discoverSub,
+    pagerWidth,
+    next => { markMounted(next); discoverSub.set(next); scrolls[next].reset(); },
+    () => markMounted(1),
+  );
+  const libraryPager = createSubPager(
+    librarySub,
+    pagerWidth,
+    next => { markMounted(2 + next); librarySub.set(next); scrolls[2 + next].reset(); },
+    () => { markMounted(2); markMounted(3); },
+  );
+
   function switchTab(next: number) {
     tab.set(next);
+    markMounted(activeSlot());
     scrolls[activeSlot()].reset();
   }
   function switchDiscover(next: number) {
     if (next !== discoverSub()) Haptics.selection();
+    markMounted(next);
     discoverSub.set(next);
     scrolls[next].reset();
-    discoverPager?.scrollTo({ x: pagerWidth() * next, animated: !reduceMotion() });
+    discoverPager.goTo(next);
   }
   function switchLibrary(next: number) {
     if (next !== librarySub()) Haptics.selection();
+    markMounted(2 + next);
     librarySub.set(next);
     scrolls[2 + next].reset();
-    libraryPager?.scrollTo({ x: pagerWidth() * next, animated: !reduceMotion() });
-  }
-  function onDiscoverSwipeEnd(offsetX: number) {
-    const next = Math.min(1, Math.max(0, Math.round(offsetX / Math.max(1, pagerWidth()))));
-    if (next !== discoverSub()) {
-      Haptics.selection();
-      discoverSub.set(next);
-      scrolls[next].reset();
-    }
-  }
-  function onLibrarySwipeEnd(offsetX: number) {
-    const next = Math.min(1, Math.max(0, Math.round(offsetX / Math.max(1, pagerWidth()))));
-    if (next !== librarySub()) {
-      Haptics.selection();
-      librarySub.set(next);
-      scrolls[2 + next].reset();
-    }
+    libraryPager.goTo(next);
   }
   function resizePagers(next: number) {
     if (next <= 0 || next === pagerWidth()) return;
     pagerWidth.set(next);
-    discoverPager?.scrollTo({ x: next * discoverSub(), animated: false });
-    libraryPager?.scrollTo({ x: next * librarySub(), animated: false });
+    discoverPager.goTo(discoverSub(), false);
+    libraryPager.goTo(librarySub(), false);
   }
 
   effect(() => {
     p.onDockCollapsed(p.active && selectedScroll().collapsed());
   });
 
+  const headerPillStyle = () => {
+    const dark = colorScheme() === "dark";
+    return {
+      backgroundColor: dark ? "#ffffff1f" : "#ffffff7a",
+      borderWidth: 1,
+      borderColor: dark ? "#ffffff36" : "#ffffffcc",
+      boxShadow: [{ x: 0, y: 2, blur: 8, color: token("mobile-glass-shadow") }],
+    };
+  };
   const showSourcePicker = () => tab() === 0 || (tab() === 1 && librarySub() === 0);
   const sourceControl = () => <If when={!!current()} else={
     <Button accessibilityLabel="添加音乐来源" onPress={() => p.push({ kind: "setting", page: "plugins", title: "来源与插件" })}
-      class={`h-8 px-3 rounded-full bg-mobile-search-surface flex-row items-center gap-1.5 active:opacity-60 ${focus}`}
-      style={{ borderWidth: 1 / pixelRatio(), borderColor: token("border") }}>
+      class={`h-8 px-3 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${focus}`}
+      style={headerPillStyle()}>
       <Icon name="plug" class="size-3.5" color="muted-foreground" />
       <Text class="text-xs font-medium text-foreground">添加来源</Text>
     </Button>
@@ -225,43 +293,55 @@ function Home(p: {
   </If>;
 
   return <View class="flex-1 bg-background" onLayout={e => resizePagers(e.bounds.size.width)}>
-    <View class={tab() === 0 ? "flex-1" : "hidden"}>
-      <Scroll horizontal pagingEnabled scrollbar={false} class="flex-1" contentClass="flex-row items-stretch"
-        ref={r => { discoverPager = r; }} scrollValue={discoverOffset}
-        onScrollEnd={e => onDiscoverSwipeEnd(e.offset.x)}>
+    <View class={tab() === 0 ? "flex-1 overflow-hidden" : "hidden"}
+      pan={{ x: discoverPager.dragX }} panActivation={discoverPager.panActivation()}
+      onPanStart={discoverPager.onPanStart} onPanEnd={discoverPager.onPanEnd}>
+      <View class="flex-1 flex-row items-stretch"
+        style={{ width: pagerWidth() * 2, transform: [{ translateX: discoverPager.translateX() }] }}>
         <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
           <DiscoverPage scroll={scrolls[0]} core={p.core} snapshot={p.snapshot} source={sources} active={active(0)} bottomInset={p.bottom} open={card => p.push(detailRoute(card))} />
         </View>
         <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
-          <CategoriesPage scroll={scrolls[1]} core={p.core} source={current()} active={active(1)} bottom={p.bottom} push={p.push} />
+          <If when={isMounted(1)}>
+            <CategoriesPage scroll={scrolls[1]} core={p.core} source={current()} active={active(1)} bottom={p.bottom} push={p.push} />
+          </If>
         </View>
-      </Scroll>
+      </View>
     </View>
-    <View class={tab() === 1 ? "flex-1" : "hidden"}>
-      <Scroll horizontal pagingEnabled scrollbar={false} class="flex-1" contentClass="flex-row items-stretch"
-        ref={r => { libraryPager = r; }} scrollValue={libraryOffset}
-        onScrollEnd={e => onLibrarySwipeEnd(e.offset.x)}>
-        <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
-          <PlaylistsPage scroll={scrolls[2]} core={p.core} snapshot={p.snapshot} sourceId={sources.selected()} active={active(2)} bottomInset={p.bottom} open={p.push} />
+    <If when={isMounted(2) || isMounted(3)}>
+      <View class={tab() === 1 ? "flex-1 overflow-hidden" : "hidden"}
+        pan={{ x: libraryPager.dragX }} panActivation={libraryPager.panActivation()}
+        onPanStart={libraryPager.onPanStart} onPanEnd={libraryPager.onPanEnd}>
+        <View class="flex-1 flex-row items-stretch"
+          style={{ width: pagerWidth() * 2, transform: [{ translateX: libraryPager.translateX() }] }}>
+          <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
+            <If when={isMounted(2)}>
+              <PlaylistsPage scroll={scrolls[2]} core={p.core} snapshot={p.snapshot} sourceId={sources.selected()} active={active(2)} bottomInset={p.bottom} open={p.push} />
+            </If>
+          </View>
+          <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
+            <If when={isMounted(3)}>
+              <FavoritesPage scroll={scrolls[3]} core={p.core} bottom={p.bottom} creating={creatingPlaylist} push={p.push} />
+            </If>
+          </View>
         </View>
-        <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
-          <FavoritesPage scroll={scrolls[3]} core={p.core} bottom={p.bottom} creating={creatingPlaylist} push={p.push} />
-        </View>
-      </Scroll>
-    </View>
-    <View class={tab() === 2 ? "flex-1" : "hidden"}><MePage {...p.settingsContext} homeScroll={scrolls[4]} /></View>
+      </View>
+    </If>
+    <If when={isMounted(4)}>
+      <View class={tab() === 2 ? "flex-1" : "hidden"}><MePage {...p.settingsContext} homeScroll={scrolls[4]} /></View>
+    </If>
 
     <ScrollBackplate scroll={selectedScroll().y} height={homeHeaderHeight()} />
     <View class="absolute inset-x-0 flex-row items-center justify-between px-(--mobile-page-inset)"
       style={{ top: safeArea().top, height: 52, pointerEvents: "box-none" }}>
-      <If when={tab() === 0}><SubSwitcher items={["推荐", "分类"]} selected={discoverSub()} progress={discoverProgress()} select={switchDiscover} /></If>
-      <If when={tab() === 1}><SubSwitcher items={["歌单", "收藏"]} selected={librarySub()} progress={libraryProgress()} select={switchLibrary} /></If>
+      <If when={tab() === 0}><SubSwitcher items={["推荐", "分类"]} selected={discoverSub()} progress={discoverPager.progress()} select={switchDiscover} /></If>
+      <If when={tab() === 1}><SubSwitcher items={["歌单", "收藏"]} selected={librarySub()} progress={libraryPager.progress()} select={switchLibrary} /></If>
       <If when={tab() === 2}><Text role="header" class="text-[22px] font-bold text-foreground">我的</Text></If>
       <If when={showSourcePicker()}>{sourceControl()}</If>
       <If when={tab() === 1 && librarySub() === 1}>
         <Button accessibilityLabel="新建本地歌单" onPress={() => creatingPlaylist.set(true)}
-          class={`h-8 px-3 rounded-full bg-mobile-search-surface flex-row items-center gap-1 active:opacity-60 ${focus}`}
-          style={{ borderWidth: 1 / pixelRatio(), borderColor: token("border") }}>
+          class={`h-8 px-3 rounded-full flex-row items-center gap-1 active:opacity-60 ${focus}`}
+          style={headerPillStyle()}>
           <Icon name="plus" class="size-3.5" color="primary" />
           <Text class="text-xs font-semibold text-primary">新建</Text>
         </Button>

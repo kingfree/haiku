@@ -28,12 +28,14 @@ const bars = [
   { height: 18, period: 820, step: 1 }, { height: 10, period: 700, step: 2 },
 ];
 
-/** A clipped overlay follows the list's native overscroll, without participating in layout or hit testing. */
-export function RefreshIndicator(p: { pull: AnimatedValue; top: number; refreshing: boolean }) {
+/** A clipped overlay follows the list's native overscroll and tucks under the header as content scrolls up. */
+export function RefreshIndicator(p: { pull: AnimatedValue; scroll?: AnimatedValue; top: number; refreshing: boolean }) {
   const height = refreshIndicator.height;
   const progress = p.pull.interpolate({ inputRange: [0, height], outputRange: [0, 1], extrapolate: "clamp" });
   const offset = progress.sub(1).mul(height / 2);
   const bump = progress.interpolate({ inputRange: [0, 0.84, 0.94, 1], outputRange: [1, 1, 1.08, 1] });
+  const scrollLift = p.scroll?.interpolate({ inputRange: [0, height], outputRange: [0, -height], extrapolate: "clamp" });
+  const scrollFade = p.scroll?.interpolate({ inputRange: [0, height * 0.55], outputRange: [1, 0], extrapolate: "clamp" });
   const lines = bars.map(bar => ({
     ...bar, beat: createAnimatedValue(1),
     grow: progress.interpolate({ inputRange: [bar.step * 0.12, 0.76 + bar.step * 0.12], outputRange: [0.2, 1], extrapolate: "clamp" }),
@@ -65,13 +67,18 @@ export function RefreshIndicator(p: { pull: AnimatedValue; top: number; refreshi
   return <View class="absolute inset-x-0 overflow-hidden pointer-events-none" style={{ top: p.top, height }}
     accessible={p.refreshing} accessibilityElementsHidden={!p.refreshing} role={p.refreshing ? "progressbar" : undefined}
     accessibilityLabel={p.refreshing ? "正在刷新" : undefined}>
-    <View class="h-full flex-row items-center justify-center gap-[3px]" style={{
-      opacity: playing() ? opacity : progress,
-      transform: reduceMotion() ? undefined : [{ translateY: offset }, { scale: playing() ? 1 : bump }],
-    }}>
-      <Each of={lines}>{line => <View class="w-[3px] rounded-full bg-primary" style={{
-        height: line().height, transform: [{ scaleY: reduceMotion() ? 1 : playing() ? line().beat : line().grow }],
-      }} />}</Each>
+    <View class="h-full" style={scrollLift && scrollFade ? {
+      opacity: scrollFade,
+      transform: reduceMotion() ? undefined : [{ translateY: scrollLift }],
+    } : undefined}>
+      <View class="h-full flex-row items-center justify-center gap-[3px]" style={{
+        opacity: playing() ? opacity : progress,
+        transform: reduceMotion() ? undefined : [{ translateY: offset }, { scale: playing() ? 1 : bump }],
+      }}>
+        <Each of={lines}>{line => <View class="w-[3px] rounded-full bg-primary" style={{
+          height: line().height, transform: [{ scaleY: reduceMotion() ? 1 : playing() ? line().beat : line().grow }],
+        }} />}</Each>
+      </View>
     </View>
   </View>;
 }

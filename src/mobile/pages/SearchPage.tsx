@@ -142,7 +142,7 @@ export function SearchPage(props: {
         <If when={!!entry().note}><Text class="mx-(--mobile-page-inset) text-xs text-muted-foreground">{entry().note}</Text></If>
       </>}>{item => row(item)}</If>}
     </List>
-    <If when={hasQuery()}><RefreshIndicator top={searchBarHeight(tabsHeight())} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
+    <If when={hasQuery()}><RefreshIndicator top={searchBarHeight(tabsHeight())} pull={refresh.pull} scroll={scroll} refreshing={refresh.refreshing()} /></If>
     <SearchTopBar back={props.back} scroll={scroll} extraHeight={tabsHeight()}
       tabs={<If when={hasQuery()}><SearchTypes types={search.types()} kind={search.kind()} select={search.switchKind} /></If>}>
       <SearchField inputRef={input.set} value={draft()} onChange={edit} onSubmit={submit} />

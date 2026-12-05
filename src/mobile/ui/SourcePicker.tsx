@@ -1,4 +1,4 @@
-import { Image, List, pixelRatio, signal, Text, token, View, windowSize } from "nsh";
+import { colorScheme, Image, List, signal, Text, token, View, windowSize } from "nsh";
 import { Choice } from "./kit";
 import { GlassPopover } from "./GlassPopover";
 import { focus } from "../../ui/Button";
@@ -7,12 +7,18 @@ import { Icon } from "../../ui/Icon";
 type Source = { id: string; title: string; logo?: string };
 
 function PickerFace(props: { source: Source; disabled: boolean; pill?: boolean }) {
+  const dark = () => colorScheme() === "dark";
   if (props.pill) {
     return <View role="button" focusable={!props.disabled} accessibilityState={{ disabled: props.disabled }}
       hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
       accessibilityLabel={`切换音乐来源，当前：${props.source.title}`}
-      class={`h-8 pl-1.5 pr-2.5 rounded-full bg-mobile-search-surface flex-row items-center gap-1.5 active:opacity-65 ${focus}`}
-      style={{ borderWidth: 1 / pixelRatio(), borderColor: token("border") }}>
+      class={`h-8 pl-1.5 pr-2.5 rounded-full flex-row items-center gap-1.5 active:opacity-65 ${focus}`}
+      style={{
+        backgroundColor: dark() ? "#ffffff1f" : "#ffffff7a",
+        borderWidth: 1,
+        borderColor: dark() ? "#ffffff36" : "#ffffffcc",
+        boxShadow: [{ x: 0, y: 2, blur: 8, color: token("mobile-glass-shadow") }],
+      }}>
       <View class="size-5 shrink-0 rounded-full overflow-hidden items-center justify-center bg-muted">
         <If when={!!props.source.logo}><Image src={props.source.logo!} class="size-full rounded-full" style={{ objectFit: "cover" }} /></If>
         <If when={!props.source.logo}><Icon name="radio" class="size-3" color="muted-foreground" /></If>
@@ -20,7 +26,7 @@ function PickerFace(props: { source: Source; disabled: boolean; pill?: boolean }
       <Text class="max-w-[92px] text-xs font-medium text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
         {props.source.title}
       </Text>
-      <If when={!props.disabled}><Icon name="down" class="size-3 opacity-60" color="muted-foreground" /></If>
+      <If when={!props.disabled}><Icon name="down" class="size-3 opacity-65" color="foreground" /></If>
     </View>;
   }
   return <View role="button" focusable={!props.disabled} accessibilityState={{ disabled: props.disabled }}

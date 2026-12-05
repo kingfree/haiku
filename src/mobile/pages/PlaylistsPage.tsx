@@ -76,6 +76,6 @@ export function PlaylistsPage(p: {
     </View>}>
     {item => <PlaylistSleeve item={item()} busy={busy()} play={() => void play(item())} open={() => p.open({ kind: "source", reference: item().reference, title: item().title, cover: item().cover })} />}
   </List>
-  <If when={!!refreshKey()}><RefreshIndicator top={homeContentInset()} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
+  <If when={!!refreshKey()}><RefreshIndicator top={homeContentInset()} pull={refresh.pull} scroll={p.scroll.y} refreshing={refresh.refreshing()} /></If>
   </View>;
 }
