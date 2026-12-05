@@ -23,7 +23,7 @@ export function SourceLibraryPage(props: { core: Core; source: string; title?: s
       if (closed || current !== version || !props.active) return;
       const page = result.groups[0].page;
       groups.set(groups().map((g) => g.card.id === group.card.id ? {...g,page:{...page,items:[...g.page.items,...page.items]}} : g));
-    } catch (e) { error.set(String(e)); } finally { busy.set(""); }
+    } catch (e) { if (!closed && current === version) error.set(String(e)); } finally { if (!closed && current === version) busy.set(""); }
   }
   usePageRefresh(() => props.active, {
     run: () => { error.set(""); data.refetch(); },

@@ -115,7 +115,7 @@ pub(crate) fn project(
             start: 0.,
         });
     let playing = state.status == Status::Playing && !state.buffering;
-    let next = if playing && lyrics.synced && state.current.is_some() {
+    let next = if settings.menubar_lyrics_visible && playing && lyrics.synced && state.current.is_some() {
         lyrics
             .lines
             .iter()

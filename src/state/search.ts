@@ -147,7 +147,7 @@ export function createSearch(props: { core: Core; snapshot: PluginSnapshot; acti
     if (props.allSources && !s) {
       if (!refetching) groups.set([]);
       const batch = await Promise.all((ids as string[]).map(async id => {
-        const title = available().find(p => p.sourceId === id)!.title;
+        const title = available().find(p => p.sourceId === id)?.title ?? id;
         try {
           const page = await props.core.sources.search(id, k, q, null) as SearchPageResult;
           return { id, title, items: page.items.slice(0, 2) };

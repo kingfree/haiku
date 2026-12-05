@@ -86,19 +86,3 @@ impl From<haiku_jsrt::JsError> for PluginError {
         }
     }
 }
-
-/// Retained M0 compatibility entry point.
-pub async fn plugin_echo(n: f64) -> std::result::Result<f64, String> {
-    if !n.is_finite() || !(n * 2.).is_finite() {
-        return Err("Invalid input".into());
-    }
-    let vm = haiku_jsrt::Runtime::spawn().map_err(|e| e.to_string())?;
-    vm.load_module("echo.js", "export const echo=n=>n*2;")
-        .await
-        .map_err(|e| e.to_string())?;
-    vm.call("echo", &n.to_string(), std::time::Duration::from_secs(5))
-        .await
-        .map_err(|e| e.to_string())?
-        .as_f64()
-        .ok_or("Invalid result".into())
-}

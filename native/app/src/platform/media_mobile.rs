@@ -62,8 +62,14 @@ pub(super) fn initialize(bridge: &CoreBridge) {
                     s.info.artwork_path = cover_path.clone();
                     s
                 });
-                let active = COMMANDS.lock().unwrap();
-                if !active.as_ref().is_some_and(|active| active.same_channel(&tx)) { break; }
+                let still_active = COMMANDS
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|active| active.same_channel(&tx));
+                if !still_active {
+                    break;
+                }
                 platform::update(snapshot);
                 last = Some(revision);
             }

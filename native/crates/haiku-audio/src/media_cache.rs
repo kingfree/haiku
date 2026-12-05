@@ -411,25 +411,26 @@ fn evict_to(root: &Path, max: u64, pinned_keys: &[Option<String>; 2]) -> io::Res
         .iter()
         .filter_map(|key| key.as_deref().map(file_id))
         .collect::<Vec<_>>();
-    loop {
-        let mut entries = list_entries(root);
-        let used: u64 = entries.iter().map(|e| e.size).sum();
+    let mut entries = list_entries(root);
+    let mut used: u64 = entries.iter().map(|e| e.size).sum();
+    if used <= max {
+        return Ok(());
+    }
+    // 残片优先，再按 mtime 最旧；单次扫描排序后顺序扣减。
+    entries.sort_by(|a, b| {
+        b.is_part
+            .cmp(&a.is_part) // true 残片在前
+            .then_with(|| a.mtime.cmp(&b.mtime))
+    });
+    for entry in entries {
         if used <= max {
             break;
         }
-        // 残片优先，再按 mtime 最旧。
-        entries.sort_by(|a, b| {
-            b.is_part
-                .cmp(&a.is_part) // true 残片在前
-                .then_with(|| a.mtime.cmp(&b.mtime))
-        });
-        let victim = entries
-            .into_iter()
-            .find(|e| !pinned_ids.contains(&e.file_id));
-        let Some(v) = victim else {
-            break;
-        };
-        fs::remove_file(&v.path)?;
+        if pinned_ids.contains(&entry.file_id) {
+            continue;
+        }
+        fs::remove_file(&entry.path)?;
+        used = used.saturating_sub(entry.size);
     }
     Ok(())
 }

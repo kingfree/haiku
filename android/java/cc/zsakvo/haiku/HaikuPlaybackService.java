@@ -246,6 +246,7 @@ public final class HaikuPlaybackService extends Service {
         abandonFocus();
         session.release();
         instance = null;
+        starting = false;
         super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent) { return null; }

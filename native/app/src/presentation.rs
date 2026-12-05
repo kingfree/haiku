@@ -97,6 +97,16 @@ fn load_cover(path: String) -> Option<Cover> {
         ),
     })
 }
+impl Drop for Presentation {
+    fn drop(&mut self) {
+        self._owner.dispose();
+    }
+}
+
+pub(crate) fn clear() {
+    global::<Option<Rc<Presentation>>>().set(None);
+}
+
 pub(crate) fn initialize(bridge: Rc<CoreBridge>, library: Library) {
     let owner = Owner::detached();
     let p = owner.run(|| {

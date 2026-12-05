@@ -49,7 +49,11 @@ export function downloadSettings(props: { settings: ReturnType<typeof createSett
 
 /** Projects download filenames with the same Rust formatter used to publish a file. */
 export function downloadFilePreview(settings: ReturnType<typeof createSettings>) {
-  return resource(() => settings.value(), async () => await settings.core()!.downloads.filePreview() as {
+  return resource(() => {
+    const s = settings.value();
+    if (!s) return undefined;
+    return JSON.stringify([s.downloadDir, s.downloadLayout, s.downloadNaming, s.downloadCoverMode, s.downloadLyricsMode, s.downloadQuality]);
+  }, async () => await settings.core()!.downloads.filePreview() as {
     directory: string; folder: string; files: string[]; embedded: string[]; hasTrack: boolean;
   });
 }

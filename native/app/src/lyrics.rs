@@ -32,7 +32,6 @@ use std::{
     collections::BTreeMap,
     rc::Rc,
     sync::Arc,
-    time::Duration,
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tokio::sync::watch;
@@ -307,25 +306,25 @@ impl LyricsService {
     pub(crate) fn new(bridge: Rc<CoreBridge>, settings: Instance<SettingsService>) -> Instance<Self> {
         let listeners = Listeners::default();
         let callbacks = listeners.clone();
-        let changes = std::cell::RefCell::new(bridge.lyrics.subscribe());
-        let first = std::cell::Cell::new(true);
-        let last = std::cell::RefCell::new(String::new());
-        // Register under the engine owner; synchronous calls only mutate service state.
-        // Serialize only when the watch channel has a new value: the snapshot carries every
-        // lyric line, and encoding it on each 100 ms tick kept the engine thread busy.
-        set_interval(Duration::from_millis(100), move || {
-            if !first.replace(false) && !changes.borrow().has_changed().unwrap_or(false) {
-                return;
-            }
-            let snapshot = changes.borrow_mut().borrow_and_update().clone();
-            let value = serde_json::to_value(snapshot).unwrap();
-            let encoded = value.to_string();
-            if *last.borrow() == encoded {
-                return;
-            }
-            *last.borrow_mut() = encoded;
-            for cb in callbacks.0.borrow().values() {
-                cb.post(value.clone());
+        let mut changes = bridge.lyrics.subscribe();
+        spawn(async move {
+            let mut last = String::new();
+            loop {
+                let snapshot = changes.borrow_and_update().clone();
+                if !callbacks.0.borrow().is_empty() {
+                    let value = serde_json::to_value(&snapshot).unwrap();
+                    let encoded = value.to_string();
+                    if last != encoded {
+                        last = encoded;
+                        let list: Vec<_> = callbacks.0.borrow().values().cloned().collect();
+                        for cb in list {
+                            cb.post(value.clone());
+                        }
+                    }
+                }
+                if changes.changed().await.is_err() {
+                    break;
+                }
             }
         });
 
@@ -333,24 +332,26 @@ impl LyricsService {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let model_callbacks = model_listeners.clone();
-            let model_changes = std::cell::RefCell::new(bridge.asr.models().subscribe());
-            let model_first = std::cell::Cell::new(true);
-            let model_last = std::cell::RefCell::new(String::new());
-            set_interval(Duration::from_millis(150), move || {
-                if !model_first.replace(false)
-                    && !model_changes.borrow().has_changed().unwrap_or(false)
-                {
-                    return;
-                }
-                let status = model_changes.borrow_mut().borrow_and_update().clone();
-                let value = serde_json::to_value(status).unwrap();
-                let encoded = value.to_string();
-                if *model_last.borrow() == encoded {
-                    return;
-                }
-                *model_last.borrow_mut() = encoded;
-                for cb in model_callbacks.0.borrow().values() {
-                    cb.post(value.clone());
+            let mut model_changes = bridge.asr.models().subscribe();
+            spawn(async move {
+                let mut model_last = String::new();
+                loop {
+                    let status = model_changes.borrow_and_update().clone();
+                    if !model_callbacks.0.borrow().is_empty() {
+                        let value = serde_json::to_value(&status).unwrap();
+                        let encoded = value.to_string();
+                        if model_last != encoded {
+                            model_last = encoded;
+                            let list: Vec<_> =
+                                model_callbacks.0.borrow().values().cloned().collect();
+                            for cb in list {
+                                cb.post(value.clone());
+                            }
+                        }
+                    }
+                    if model_changes.changed().await.is_err() {
+                        break;
+                    }
                 }
             });
         }

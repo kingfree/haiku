@@ -24,7 +24,11 @@ export function lyricsSettings(props: { settings: ReturnType<typeof createSettin
   function moveEnabled(key: string, offset: number) {
     const order = providers().map(p => p.id);
     const enabled = order.filter(id => !settings().lyricsProvidersDisabled.includes(id));
-    const from = order.indexOf(key), to = order.indexOf(enabled[enabled.indexOf(key) + offset]);
+    const enabledIndex = enabled.indexOf(key);
+    const targetEnabled = enabled[enabledIndex + offset];
+    if (enabledIndex < 0 || !targetEnabled) return;
+    const from = order.indexOf(key), to = order.indexOf(targetEnabled);
+    if (from < 0 || to < 0) return;
     [order[from], order[to]] = [order[to], order[from]];
     void props.settings.update({ lyricsProviderOrder: order });
   }

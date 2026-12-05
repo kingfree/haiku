@@ -123,11 +123,15 @@ impl Queue {
             return;
         }
         let current = self.index as usize;
-        let prefix: Vec<_> = self.order[..=self.cursor]
+        let mut prefix: Vec<_> = self.order[..=self.cursor]
             .iter()
             .copied()
             .filter(|i| *i <= current)
             .collect();
+        if prefix.is_empty() {
+            // 非随机模式下 previous() 只更新 index 不移动 cursor，过滤后 prefix 可能为空。
+            prefix.push(current);
+        }
         let future: Vec<_> = self.order[self.cursor + 1..]
             .iter()
             .copied()
@@ -165,14 +169,18 @@ impl Queue {
         {
             return;
         }
+        let (from_idx, to_idx) = (from as usize, to as usize);
         let mut identities: Vec<_> = (0..self.tracks.len()).collect();
-        let identity = identities.remove(from as usize);
-        identities.insert(to as usize, identity);
-        let remap = |old| identities.iter().position(|i| *i == old).unwrap();
-        let track = self.tracks.remove(from as usize);
-        self.tracks.insert(to as usize, track);
-        self.index = remap(self.index as usize) as i32;
-        self.order = self.order.iter().map(|i| remap(*i)).collect();
+        let identity = identities.remove(from_idx);
+        identities.insert(to_idx, identity);
+        let mut new_pos = vec![0usize; identities.len()];
+        for (pos, &old) in identities.iter().enumerate() {
+            new_pos[old] = pos;
+        }
+        let track = self.tracks.remove(from_idx);
+        self.tracks.insert(to_idx, track);
+        self.index = new_pos[self.index as usize] as i32;
+        self.order = self.order.iter().map(|&i| new_pos[i]).collect();
     }
     pub fn peek_next(&mut self, natural: bool) -> Option<i32> {
         if self.current().is_none() {

@@ -220,6 +220,15 @@ impl PlaylistCore {
         out
     }
 
+    /// 查询单个存活歌单的类型（不反序列化任何曲目），不存在或已删返回 `None`。
+    pub fn playlist_kind(&self, id: &str) -> Option<String> {
+        let map = self.doc.get_map(meta_key(id).as_str());
+        if map_i64(&map, "createdAt").is_none() || map_i64(&map, "deletedAt").unwrap_or(0) > 0 {
+            return None;
+        }
+        Some(map_str(&map, "kind").unwrap_or_else(|| "user".to_string()))
+    }
+
     /// 歌单曲目（物理顺序；按 (pluginId, trackId) 去重，保留首次出现）。
     pub fn playlist_tracks(&self, id: &str) -> Vec<TrackEntry> {
         let mut seen = HashSet::new();
@@ -410,6 +419,58 @@ impl PlaylistCore {
         vec![playlist_id.to_string()]
     }
 
+    /// 批量加曲（单次读取去重、单次 commit）。返回受影响歌单 id。
+    pub fn add_tracks(&self, playlist_id: &str, tracks: &[TrackEntry]) -> Vec<String> {
+        if tracks.is_empty() {
+            return Vec::new();
+        }
+        let mut seen: HashSet<(String, String)> = self
+            .playlist_tracks(playlist_id)
+            .into_iter()
+            .map(|t| (t.plugin_id, t.track_id))
+            .collect();
+        let list = self.doc.get_movable_list(tracks_key(playlist_id).as_str());
+        let mut added = false;
+        for track in tracks {
+            if !seen.insert((track.plugin_id.clone(), track.track_id.clone())) {
+                continue;
+            }
+            if let Ok(json) = serde_json::to_string(track) {
+                let _ = list.insert(list.len(), json.as_str());
+                added = true;
+            }
+        }
+        if !added {
+            return Vec::new();
+        }
+        self.doc.commit();
+        vec![playlist_id.to_string()]
+    }
+
+    /// 批量删曲（单次扫描、单次 commit）。返回受影响歌单 id。
+    pub fn remove_tracks(&self, playlist_id: &str, keys: &[(&str, &str)]) -> Vec<String> {
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        let targets: HashSet<(&str, &str)> = keys.iter().copied().collect();
+        let list = self.doc.get_movable_list(tracks_key(playlist_id).as_str());
+        let raw = self.raw_tracks(playlist_id);
+        let mut removed = false;
+        for i in (0..raw.len()).rev() {
+            if let Ok(t) = serde_json::from_str::<TrackEntry>(&raw[i]) {
+                if targets.contains(&(t.plugin_id.as_str(), t.track_id.as_str())) {
+                    let _ = list.delete(i, 1);
+                    removed = true;
+                }
+            }
+        }
+        if !removed {
+            return Vec::new();
+        }
+        self.doc.commit();
+        vec![playlist_id.to_string()]
+    }
+
     /// 拖拽排序：把**去重后可见列表**里 `from` 位置的曲目移到 `to`。
     pub fn move_track(&self, playlist_id: &str, from: usize, to: usize) -> Vec<String> {
         let visible = self.visible_track_indices(playlist_id);
@@ -466,11 +527,16 @@ impl PlaylistCore {
 
     // ───────────────────────────── 同步 ─────────────────────────────
 
-    /// 导出全量快照（含历史，供 import 合并）。
-    pub fn export_snapshot(&self) -> Vec<u8> {
+    /// 导出全量快照（显式返回错误，落盘路径不得把失败静默成 0 字节）。
+    pub fn try_export_snapshot(&self) -> Result<Vec<u8>, String> {
         self.doc
             .export(loro::ExportMode::Snapshot)
-            .unwrap_or_default()
+            .map_err(|e| format!("导出歌单快照失败: {e}"))
+    }
+
+    /// 导出全量快照（含历史，供 import 合并）。
+    pub fn export_snapshot(&self) -> Vec<u8> {
+        self.try_export_snapshot().unwrap_or_default()
     }
 
     /// 合并远端快照，返回本次实际变化的歌单 id（含新增/删除/内容/位置变化）。

@@ -123,15 +123,22 @@ fn with_min_contrast(
     min_contrast: f64,
     bg: RgbaColor,
 ) -> RgbaColor {
+    let base = RgbaColor::from_hct(hue, chroma, tone, 1.0);
     let mut alpha = base_alpha;
     while alpha < 0.96 {
-        let candidate = RgbaColor::from_hct(hue, chroma, tone, alpha);
+        let candidate = RgbaColor {
+            a: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+            ..base
+        };
         if contrast_ratio(candidate, bg) >= min_contrast {
             return candidate;
         }
         alpha = (alpha + 0.04).min(0.96);
     }
-    RgbaColor::from_hct(hue, chroma, tone, alpha)
+    RgbaColor {
+        a: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+        ..base
+    }
 }
 
 fn hue_distance(a: f64, b: f64) -> f64 {

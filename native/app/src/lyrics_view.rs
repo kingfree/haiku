@@ -209,16 +209,41 @@ fn karaoke_line(p: Rc<Presentation>, at: Position, mobile: bool) -> impl IntoEle
     let lyrics = p.lyrics;
     let position = p.bridge.position;
     view().flex_row().flex_wrap().child(each(
-        move || (0..line(lyrics, at).map_or(0, |l| l.words.len())).collect::<Vec<_>>(),
+        move || (0..lyrics.with(|l| l.lines.get(at.index()).map_or(0, |l| l.words.len()))).collect::<Vec<_>>(),
         |index| *index,
         move |word, _| {
             let width = signal(0_f32);
             let content = move || {
-                line(lyrics, at)
-                    .and_then(|l| l.words.get(word.get()).cloned())
-                    .map(|w| w.text)
-                    .unwrap_or_default()
+                lyrics.with(|l| {
+                    l.lines
+                        .get(at.index())
+                        .and_then(|l| l.words.get(word.get()))
+                        .map(|w| w.text.clone())
+                        .unwrap_or_default()
+                })
             };
+            // Memoize per-word clip width in 0.25pt steps so already-sung (1.0) and unsung (0.0)
+            // words stay unchanged and never dirty native layout on every display frame.
+            let clip_q = computed(move || {
+                let w_px = width.get();
+                if w_px <= 0.0 {
+                    return 0_i32;
+                }
+                let fraction = lyrics.with(|l| {
+                    l.lines
+                        .get(at.index())
+                        .and_then(|l| l.words.get(word.get()))
+                        .map_or(0., |w| {
+                            let now = position.get();
+                            if w.end <= w.start {
+                                if now >= w.start { 1. } else { 0. }
+                            } else {
+                                ((now - w.start) / (w.end - w.start)).clamp(0., 1.)
+                            }
+                        })
+                });
+                (w_px * fraction as f32 * 4.0).round() as i32
+            });
             view()
                 .child(
                     text(content)
@@ -236,19 +261,7 @@ fn karaoke_line(p: Rc<Presentation>, at: Position, mobile: bool) -> impl IntoEle
                         .top_0()
                         .bottom_0()
                         .overflow_hidden()
-                        .w(move || {
-                            let fraction = lyrics.with(|l| l.lines.get(at.index())
-                                .and_then(|l| l.words.get(word.get()))
-                                .map_or(0., |w| {
-                                    let now = position.get();
-                                    if w.end <= w.start {
-                                        if now >= w.start { 1. } else { 0. }
-                                    } else {
-                                        ((now - w.start) / (w.end - w.start)).clamp(0., 1.)
-                                    }
-                                }));
-                            px(width.get() * fraction as f32)
-                        })
+                        .w(move || px(clip_q.get() as f32 * 0.25))
                         .child(
                             text(content)
                                 .w(move || px(width.get()))

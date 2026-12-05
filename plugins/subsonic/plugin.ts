@@ -23,25 +23,36 @@ const normalize = (raw: string) => {
   return new URL(value.replace(/\/+$/, '').replace(/\/(rest|app)$/i, ''))
     .toString().replace(/\/+$/, '');
 };
+let memoCreds: {
+  key: string; baseUrl: string; username: string; identity: string; salt: string; token: string;
+} | null = null;
 async function credentials(ctx: Context, conn = ctx.connection) {
   if (!conn?.baseUrl || !conn.username || !conn.password) throw new AuthRequired();
+  const key = `${conn.baseUrl}\0${conn.username}\0${conn.password}`;
+  if (memoCreds?.key === key) return memoCreds;
   const cached = ctx.storage.get<{
     identity: string; salt: string; token: string;
   }>('subsonic.token');
   const identity = ctx.crypto.createHash('sha256').update(JSON.stringify(conn)).digest('hex');
-  if (cached?.identity === identity) return {
-    baseUrl: normalize(conn.baseUrl),
-    username: conn.username,
-    ...cached,
-  };
+  if (cached?.identity === identity) {
+    memoCreds = {
+      key,
+      baseUrl: normalize(conn.baseUrl),
+      username: conn.username,
+      ...cached,
+    };
+    return memoCreds;
+  }
   const salt = ctx.crypto.randomBytes(8).toString('hex');
   const token = ctx.crypto.createHash('md5').update(conn.password + salt).digest('hex');
   ctx.storage.set('subsonic.token', { identity, salt, token });
-  return {
+  memoCreds = {
+    key,
     baseUrl: normalize(conn.baseUrl),
     username: conn.username,
     identity, salt, token,
   };
+  return memoCreds;
 }
 async function apiUrl(
   ctx: Context, method: string, query: Record<string, string | number> = {}, conn = ctx.connection,
@@ -203,9 +214,10 @@ export default definePlugin({
           format: lyrics.synced ? 'lrc' : 'plain',
           text: lyrics.line.map(line => {
             if (!lyrics.synced) return line.value;
-            const ms = line.start || 0;
-            return `[${String(Math.floor(ms / 60000)).padStart(2, '0')}:${((ms % 60000) / 1000)
-              .toFixed(2).padStart(5, '0')}]${line.value}`;
+            const cs = Math.max(0, Math.round((line.start || 0) / 10));
+            const min = Math.floor(cs / 6000);
+            const sec = ((cs % 6000) / 100).toFixed(2).padStart(5, '0');
+            return `[${String(min).padStart(2, '0')}:${sec}]${line.value}`;
           }).join('\n'),
         };
       } catch (error) {

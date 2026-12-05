@@ -117,7 +117,12 @@ mod mac {
                         if image!=nil {
                             let size:NSSize=msg_send![image,size];
                             let owned=std::sync::Arc::new(OwnedImage(image as usize));
-                            let handler=block::ConcreteBlock::new(move |_size:NSSize|->id {owned.ptr()}).copy();
+                            // 返回 retain+autorelease，防止切歌释放 ARTWORK 时后台回调拿到悬空 NSImage 指针。
+                            let handler=block::ConcreteBlock::new(move |_size:NSSize|->id {
+                                let p = owned.ptr();
+                                let _: id = msg_send![p, retain];
+                                msg_send![p, autorelease]
+                            }).copy();
                             let artwork:id=msg_send![class!(MPMediaItemArtwork),alloc];
                             let artwork:id=msg_send![artwork,initWithBoundsSize:size requestHandler:&*handler];
                             if artwork!=nil{*cache=Some((path,artwork as usize));}
@@ -164,9 +169,13 @@ mod mac {
                 let value: id = msg_send![info,objectForKey:MPMediaItemPropertyTitle];
                 if value != nil {
                     let bytes: *const std::os::raw::c_char = msg_send![value, UTF8String];
-                    std::ffi::CStr::from_ptr(bytes)
-                        .to_string_lossy()
-                        .into_owned()
+                    if bytes.is_null() {
+                        String::new()
+                    } else {
+                        std::ffi::CStr::from_ptr(bytes)
+                            .to_string_lossy()
+                            .into_owned()
+                    }
                 } else {
                     String::new()
                 }

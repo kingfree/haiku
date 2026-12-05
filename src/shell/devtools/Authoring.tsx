@@ -206,17 +206,17 @@ function WorkspaceDetail(props: {
 function Stepper(props: { step: number; failed: boolean }) {
   return <View class="flex-row items-center gap-2">
     {steps.map((label, index) => {
-      const done = index < props.step;
-      const active = index === props.step && !done;
-      const failed = active && props.failed;
+      const done = () => index < props.step;
+      const active = () => index === props.step && !done();
+      const failed = () => active() && props.failed;
       return <>
         <If when={index > 0}><View class={`h-px flex-1 ${index <= props.step ? "bg-primary" : "bg-border"}`} /></If>
         <View class="flex-row items-center gap-1.5">
-          <View class={`size-5 items-center justify-center rounded-full ${failed ? "bg-destructive" : done ? "bg-primary" : active ? "border-2 border-primary" : "border border-border"}`}>
-            <Text class={`text-xs font-semibold ${failed ? "text-destructive-foreground" : done ? "text-primary-foreground" : active ? "text-primary" : "text-muted-foreground"}`}
-              style={{ fontVariant: ["tabular-nums"] }}>{failed ? "!" : done ? "✓" : String(index + 1)}</Text>
+          <View class={`size-5 items-center justify-center rounded-full ${failed() ? "bg-destructive" : done() ? "bg-primary" : active() ? "border-2 border-primary" : "border border-border"}`}>
+            <Text class={`text-xs font-semibold ${failed() ? "text-destructive-foreground" : done() ? "text-primary-foreground" : active() ? "text-primary" : "text-muted-foreground"}`}
+              style={{ fontVariant: ["tabular-nums"] }}>{failed() ? "!" : done() ? "✓" : String(index + 1)}</Text>
           </View>
-          <Text class={`text-xs ${active || done ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label}</Text>
+          <Text class={`text-xs ${active() || done() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label}</Text>
         </View>
       </>;
     })}

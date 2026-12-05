@@ -645,18 +645,46 @@ impl Actor {
         self.state.radio=None;
     }
     fn refill_radio(&mut self) {
-        let Some(radio)=self.radio.as_mut() else {return};
-        if let Some(track)=self.queue.current() {
-            let key=track.entity_ref().encode();
-            if !radio.history.iter().any(|t| t.entity_ref().encode()==key) {radio.history.push(track.clone());}
+        let Some(radio) = self.radio.as_mut() else {
+            return;
+        };
+        if let Some(track) = self.queue.current() {
+            if radio
+                .history
+                .last()
+                .is_none_or(|last| last.entity_ref() != track.entity_ref())
+                && !radio
+                    .history
+                    .iter()
+                    .any(|t| t.entity_ref() == track.entity_ref())
+            {
+                radio.history.push(track.clone());
+            }
         }
-        // Include manually inserted songs in the seen set as well.
-        radio.seen.extend(self.queue.tracks.iter().map(|t|t.entity_ref().encode()));
-        let remaining=self.queue.tracks.len().saturating_sub(self.queue.index.max(0) as usize);
-        if radio.blocked || radio.task.is_some() || remaining>3 {return;}
-        let provider=radio.provider.clone();let history=radio.history.clone();let token=radio.token;let completed=self.completed.clone();
-        radio.task=Some(tokio::spawn(async move {let result=provider.next(history,10).await;let _=completed.send(Completion::Radio(token,result));}));
-        if let Some(state)=self.state.radio.as_mut() {state.loading=true;state.error=None;}
+        let remaining = self
+            .queue
+            .tracks
+            .len()
+            .saturating_sub(self.queue.index.max(0) as usize);
+        if radio.blocked || radio.task.is_some() || remaining > 3 {
+            return;
+        }
+        // Include manually inserted songs in the seen set right before requesting more tracks.
+        radio
+            .seen
+            .extend(self.queue.tracks.iter().map(|t| t.entity_ref().encode()));
+        let provider = radio.provider.clone();
+        let history = radio.history.clone();
+        let token = radio.token;
+        let completed = self.completed.clone();
+        radio.task = Some(tokio::spawn(async move {
+            let result = provider.next(history, 10).await;
+            let _ = completed.send(Completion::Radio(token, result));
+        }));
+        if let Some(state) = self.state.radio.as_mut() {
+            state.loading = true;
+            state.error = None;
+        }
         self.publish(false);
     }
     fn radio_completion(&mut self, token:u64, result:Result<Vec<Track>,Error>) {
@@ -772,6 +800,7 @@ impl Actor {
                 self.open_task = None;
                 match result {
                     Ok(()) => {
+                        self.failed = 0;
                         self.apply_volume();
                         if self.position() > 0.0 {
                             self.backend.seek(self.position());

@@ -1,4 +1,4 @@
-import { Text, token } from "nsh";
+import { cleanup, Text, token } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconName } from "./Icon";
 import { focus } from "./Button";
@@ -7,6 +7,7 @@ import { focus } from "./Button";
 export function SidebarItem(props: { icon: IconName; label: string; selected: boolean; onPress: () => void; onLongPress?: () => void; testID?: string; fit?: boolean }) {
   let timer: number | undefined, held = false;
   const release = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
+  cleanup(release);
   const down = () => {
     held = false; release();
     if (props.onLongPress) timer = setTimeout(() => { timer = undefined; held = true; props.onLongPress?.(); }, 500);

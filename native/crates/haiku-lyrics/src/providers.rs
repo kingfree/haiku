@@ -95,22 +95,27 @@ pub trait Provider: Send + Sync {
     }
 }
 pub fn clean_title(s: &str) -> String {
-    let re = regex::Regex::new(concat!(
-        r"(?i)\s*[\(\[][^\)\]]*(?:official|video|audio|lyrics?|visualizer|hd|hq|4k|",
-        r"remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit)",
-        r"[^\)\]]*[\)\]]|\s*【.*?】|\s*\|.*$|\s*(?:feat\.|ft\.).*$"
-    ))
-    .unwrap();
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(concat!(
+            r"(?i)\s*[\(\[][^\)\]]*(?:official|video|audio|lyrics?|visualizer|hd|hq|4k|",
+            r"remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit)",
+            r"[^\)\]]*[\)\]]|\s*【.*?】|\s*\|.*$|\s*(?:feat\.|ft\.).*$"
+        ))
+        .unwrap()
+    });
     re.replace_all(s, "").trim().into()
 }
 pub fn clean_artist(s: &str) -> String {
-    regex::Regex::new(r"(?i) & | and |, | x | feat\.? | ft\.? | featuring | with ")
-        .unwrap()
-        .split(s)
-        .next()
-        .unwrap_or("")
-        .trim()
-        .into()
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r"(?i) & | and |, | x | feat\.? | ft\.? | featuring | with ").unwrap()
+    })
+    .split(s)
+    .next()
+    .unwrap_or("")
+    .trim()
+    .into()
 }
 fn similarity(a: &str, b: &str) -> f64 {
     let (a, b) = (a.trim().to_lowercase(), b.trim().to_lowercase());
@@ -127,16 +132,15 @@ fn similarity(a: &str, b: &str) -> f64 {
     let a: Vec<_> = a.encode_utf16().collect();
     let b: Vec<_> = b.encode_utf16().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut row = vec![0; b.len() + 1];
     for (i, x) in a.iter().enumerate() {
-        let mut row = vec![i + 1];
+        row[0] = i + 1;
         for (j, y) in b.iter().enumerate() {
-            row.push(
-                (prev[j + 1] + 1)
-                    .min(row[j] + 1)
-                    .min(prev[j] + usize::from(x != y)),
-            );
+            row[j + 1] = (prev[j + 1] + 1)
+                .min(row[j] + 1)
+                .min(prev[j] + usize::from(x != y));
         }
-        prev = row;
+        std::mem::swap(&mut prev, &mut row);
     }
     1. - prev[b.len()] as f64 / a.len().max(b.len()) as f64
 }
@@ -454,11 +458,15 @@ impl Remote {
                 })
             }
             "kugou" => {
-                let title =
-                    regex::Regex::new(r"\(.*\)|（.*）|「.*」|『.*』|<.*>|《.*》|〈.*〉|＜.*＞")
-                        .unwrap()
-                        .replace_all(&q.title, "")
-                        .into_owned();
+                static KUGOU_CLEAN_RE: std::sync::OnceLock<regex::Regex> =
+                    std::sync::OnceLock::new();
+                let title = KUGOU_CLEAN_RE
+                    .get_or_init(|| {
+                        regex::Regex::new(r"\(.*\)|（.*）|「.*」|『.*』|<.*>|《.*》|〈.*〉|＜.*＞")
+                            .unwrap()
+                    })
+                    .replace_all(&q.title, "")
+                    .into_owned();
                 let artist = q
                     .artist
                     .replace(", ", "、")
@@ -657,8 +665,10 @@ impl Remote {
                 &BTreeMap::new(),
             )
             .await?;
-        let script = regex::Regex::new(r#"/assets/index~[^/"']+\.js"#)
-            .unwrap()
+        static APPLE_SCRIPT_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static APPLE_JWT_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let script = APPLE_SCRIPT_RE
+            .get_or_init(|| regex::Regex::new(r#"/assets/index~[^/"']+\.js"#).unwrap())
             .find(&html)
             .map(|m| m.as_str())
             .ok_or("Apple token script missing")?;
@@ -669,8 +679,10 @@ impl Remote {
                 &BTreeMap::new(),
             )
             .await?;
-        let token = regex::Regex::new(r"eyJ[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+")
-            .unwrap()
+        let token = APPLE_JWT_RE
+            .get_or_init(|| {
+                regex::Regex::new(r"eyJ[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+").unwrap()
+            })
             .find(&js)
             .ok_or("Apple token missing")?
             .as_str();
@@ -783,8 +795,10 @@ impl Remote {
             }
             for key in ["elrcMultiPerson", "elrc", "plain"] {
                 if let Some(text) = j[key].as_str().filter(|s| !s.is_empty()) {
-                    let text = regex::Regex::new(r"\{agent:[^}]*\}|\{bg\}")
-                        .unwrap()
+                    static ELRC_TAG_RE: std::sync::OnceLock<regex::Regex> =
+                        std::sync::OnceLock::new();
+                    let text = ELRC_TAG_RE
+                        .get_or_init(|| regex::Regex::new(r"\{agent:[^}]*\}|\{bg\}").unwrap())
                         .replace_all(text, "")
                         .into_owned();
                     return Ok(Some(Text {

@@ -79,9 +79,11 @@ export function createSettings() {
   const value = signal<SettingsSnapshot | null>(null);
   const error = signal("");
   let stop: (() => void) | undefined;
-  cleanup(() => stop?.());
+  let closed = false;
+  cleanup(() => { closed = true; stop?.(); });
   const core = resource(async () => {
     const c = await Core.open();
+    if (closed) return c;
     value.set(withLyricsDefaults(c.settings.get() as SettingsSnapshot));
     stop = c.settings.onChange((next) => value.set(withLyricsDefaults(next as SettingsSnapshot)));
     return c;

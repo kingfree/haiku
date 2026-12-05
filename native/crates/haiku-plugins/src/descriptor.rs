@@ -91,8 +91,12 @@ fn parse_every(value: &Value) -> Result<u64> {
             let n: u64 = digits.parse().map_err(|_| invalid(format!("tasks: invalid every {text:?}")))?;
             match unit.trim() {
                 "" | "m" | "min" => n,
-                "h" => n * 60,
-                "d" => n * 60 * 24,
+                "h" => n
+                    .checked_mul(60)
+                    .ok_or_else(|| invalid(format!("tasks: every overflow {text:?}")))?,
+                "d" => n
+                    .checked_mul(60 * 24)
+                    .ok_or_else(|| invalid(format!("tasks: every overflow {text:?}")))?,
                 _ => return Err(invalid(format!("tasks: invalid every {text:?}"))),
             }
         }
@@ -127,7 +131,11 @@ pub fn describe_schedule(schedule: &Schedule) -> String {
         const NAMES: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
         match &schedule.days {
             Some(days) if days.len() < 7 => {
-                let names = days.iter().map(|d| NAMES[*d as usize]).collect::<Vec<_>>().join("、");
+                let names = days
+                    .iter()
+                    .filter_map(|&d| NAMES.get(d as usize).copied())
+                    .collect::<Vec<_>>()
+                    .join("、");
                 parts.push(format!("每周{names} {time}"));
             }
             _ => parts.push(format!("每天 {time}")),

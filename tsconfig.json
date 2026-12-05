@@ -8,7 +8,9 @@
     "dev-suite",
     "target",
     "native/target",
-    ".nsh"
+    ".artifacts",
+    ".nsh",
+    "**/.nsh"
   ],
   "compilerOptions": {
     "allowImportingTsExtensions": true,

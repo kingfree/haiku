@@ -6,7 +6,7 @@ import { GlassTabs } from "./ui/GlassTabs";
 import { NavBar, navBarHeight, ScrollBackplate } from "./ui/kit";
 import { SettingsScreen } from "./pages/settings";
 import type { SettingsContext } from "./pages/settings/context";
-import { createAnimatedValue, effect, Image, nativeComponent, platform, reduceMotion, safeArea, token, Scroll, signal, Text, View } from "nsh";
+import { cleanup, createAnimatedValue, effect, Image, nativeComponent, platform, reduceMotion, safeArea, token, Scroll, signal, Text, View } from "nsh";
 import { hexToOklch } from "../ui/theme/palette";
 import { Button, createNavStack, NavPage, NavStack, type StatusBar } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
@@ -124,14 +124,14 @@ export function MobileShell() {
   if (platform.os === "android") {
     // At the root a stray back press would leave a playing app, so it only exits when repeated within the hint's lifetime.
     let lastPress = 0;
-    BackHandler.on("press", () => {
+    cleanup(BackHandler.on("press", () => {
       if (stack.routes().length > 1) return false;
       const now = Date.now();
       if (now - lastPress < exitWindow) BackHandler.exitApp();
       else toast.show({ id: "mobile-exit-hint", title: "再按一次退出", timeout: exitWindow });
       lastPress = now;
       return true;
-    });
+    }));
   }
   const context: SettingsContext = {
     get core() { return plugins.core()!; }, settings, plugins, appearance, backup, webUrl, get bottom() { return bottom(); },

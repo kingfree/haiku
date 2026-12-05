@@ -123,18 +123,39 @@ fn playback_error(e: haiku_plugins::PluginError) -> Error {
     error
 }
 
-pub struct RemoteTracks(pub RefCell<Vec<Track>>);
+pub struct RemoteTracks {
+    pub tracks: RefCell<Vec<Track>>,
+    index: RefCell<std::collections::HashMap<String, usize>>,
+}
+impl RemoteTracks {
+    pub fn new(tracks: Vec<Track>) -> Self {
+        Self {
+            tracks: RefCell::new(tracks),
+            index: RefCell::default(),
+        }
+    }
+}
 impl crate::track_source::TrackDataSource for RemoteTracks {
     fn ids(&self) -> Vec<String> {
-        self.0
-            .borrow()
-            .iter()
-            .map(|t| t.entity_ref().encode())
-            .collect()
+        let tracks = self.tracks.borrow();
+        let mut ids = Vec::with_capacity(tracks.len());
+        let mut index = std::collections::HashMap::with_capacity(tracks.len());
+        for (i, t) in tracks.iter().enumerate() {
+            let id = t.entity_ref().encode();
+            ids.push(id.clone());
+            index.entry(id).or_insert(i);
+        }
+        *self.index.borrow_mut() = index;
+        ids
     }
     fn track(&self, id: &str) -> Option<Track> {
-        self.0
-            .borrow()
+        let tracks = self.tracks.borrow();
+        if let Some(&idx) = self.index.borrow().get(id) {
+            if let Some(track) = tracks.get(idx) {
+                return Some(track.clone());
+            }
+        }
+        tracks
             .iter()
             .find(|t| t.entity_ref().encode() == id)
             .cloned()
@@ -292,9 +313,14 @@ pub async fn artwork(host: Arc<Host>, root: std::path::PathBuf, track: Track) ->
     if path.is_file() {
         return Some(path.to_string_lossy().into_owned());
     }
-    let mut request = reqwest::Client::new()
-        .get(&cover)
-        .timeout(std::time::Duration::from_secs(10));
+    static ARTWORK_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let client = ARTWORK_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_default()
+    });
+    let mut request = client.get(&cover);
     if let Ok(source) = host.source(&track.source) {
         if let Some(headers) = source
             .descriptor()

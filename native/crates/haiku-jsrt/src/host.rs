@@ -1,14 +1,14 @@
 use crate::RuntimeOptions;
 use quickjs_jit_stdlib::abort::AbortSignal;
 use rquickjs::{
-    Class, Ctx, Exception,
+    Class, Ctx, Exception, Object, TypedArray,
     function::{Async, Func},
 };
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io::Write,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
@@ -58,11 +58,15 @@ fn secret(key: &str) -> bool {
         "secret",
         "api-key",
         "apikey",
+        "x-access-code",
+        "authx",
+        "github_pat",
     ]
     .iter()
     .any(|s| key.contains(s))
 }
 fn redact(value: &mut serde_json::Value) {
+    static RULES: OnceLock<(regex::Regex, regex::Regex, regex::Regex)> = OnceLock::new();
     match value {
         serde_json::Value::Object(object) => {
             for (key, value) in object {
@@ -79,9 +83,16 @@ fn redact(value: &mut serde_json::Value) {
             }
         }
         serde_json::Value::String(text) => {
-            // Free-form console strings may contain header lines or URL query credentials.
-            let pattern = regex::Regex::new(r#"(?i)((?:authorization|cookie|set-cookie|[\w-]*token[\w-]*|password|secret|api-key)\s*[:=]\s*)([^\r\n&,;]+)"#).unwrap();
-            *text = pattern.replace_all(text, "${1}[REDACTED]").into_owned();
+            let (json_re, query_re, plain_re) = RULES.get_or_init(|| {
+                (
+                    regex::Regex::new(r#"(?i)(["'](?:authorization|cookie|set-cookie|[\w-]*token[\w-]*|password|secret|api[-_]?key|x-access-code|authx|github_pat)["']\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')"#).unwrap(),
+                    regex::Regex::new(r#"(?i)([?&](?:[\w-]*token[\w-]*|cookie|password|secret|api[-_]?key|t|s|u)=)([^&#\s"']+)"#).unwrap(),
+                    regex::Regex::new(r#"(?i)((?:authorization|cookie|set-cookie|[\w-]*token[\w-]*|password|secret|api[-_]?key|x-access-code|authx|github_pat)\s*[:=]\s*)([^\r\n&,;]+)"#).unwrap(),
+                )
+            });
+            let t = json_re.replace_all(text, "${1}\"[REDACTED]\"");
+            let t = query_re.replace_all(&t, "${1}[REDACTED]");
+            *text = plain_re.replace_all(&t, "${1}[REDACTED]").into_owned();
         }
         _ => {}
     }
@@ -118,17 +129,19 @@ struct RequestData {
     url: String,
     method: String,
     headers: BTreeMap<String, String>,
-    body: Option<Vec<u8>>,
     timeout: u64,
     redirect: String,
 }
 #[derive(Serialize)]
-struct ResponseData {
+struct ResponseMeta {
     status: u16,
     headers: Vec<(String, String)>,
-    body: Vec<u8>,
     url: String,
     redirected: bool,
+}
+struct ResponseData {
+    meta: ResponseMeta,
+    body: Vec<u8>,
 }
 
 pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs::Result<()> {
@@ -230,6 +243,9 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let fetch_url = options.fetch_url.clone();
     let id = options.instance_id.clone();
+    let describe_only = options.describe_only;
+    // 限制单 VM 并发网络请求数，防止插件用 Promise.all 绕过 64 MiB 堆限制打爆宿主内存。
+    let inflight = Arc::new(tokio::sync::Semaphore::new(16));
     // Separate policies keep redirect semantics explicit, sharing connection pools per instance.
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::limited(10))
@@ -242,19 +258,35 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs
     ctx.globals().set(
         "__fetch",
         Func::from(Async(
-            move |ctx: Ctx<'js>, text: String, signal: Class<'js, AbortSignal<'js>>| {
+            move |ctx: Ctx<'js>,
+                  text: String,
+                  body_view: Option<TypedArray<'js, u8>>,
+                  signal: Class<'js, AbortSignal<'js>>| {
                 let client = client.clone();
                 let direct = direct.clone();
                 let hook = hook.clone();
                 let fetch_url = fetch_url.clone();
                 let id = id.clone();
+                let inflight = inflight.clone();
+                // SAFETY: 同步在 JS 线程立即拷贝为独立 Vec<u8>，期间不执行任何 JS 代码，无别名可变引用。
+                let body_bytes = body_view.map(|b| unsafe { b.as_bytes() }.map(|s| s.to_vec()).unwrap_or_default());
                 async move {
+                    if describe_only {
+                        return Err(Exception::throw_message(
+                            &ctx,
+                            "Network access is disabled during package inspection",
+                        ));
+                    }
                     let data: RequestData = serde_json::from_str(&text)
                         .map_err(|e| Exception::throw_type(&ctx, &e.to_string()))?;
                     let cancelled = signal.borrow().sender.subscribe();
                     if signal.borrow().aborted {
                         return Err(Exception::throw_message(&ctx, "AbortError"));
                     }
+                    let _permit = inflight
+                        .acquire_owned()
+                        .await
+                        .map_err(|_| Exception::throw_message(&ctx, "Fetch pool closed"))?;
                     // Decided once per request, so a request and its outcome are captured together.
                     let hook = hook.filter(|(_, on)| on.as_ref().is_none_or(|on| on.load(std::sync::atomic::Ordering::Relaxed)))
                         .map(|(hook, _)| hook);
@@ -265,7 +297,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs
                         url: clean(url), headers: BTreeMap::new(), status: None, body: None, size: None,
                         elapsed_ms: None, error: None,
                     };
-                    let sent = hook.as_ref().and_then(|_| data.body.as_deref().map(|b| (preview(b), b.len())));
+                    let sent = hook.as_ref().and_then(|_| body_bytes.as_deref().map(|b| (preview(b), b.len())));
                     let method = reqwest::Method::from_bytes(data.method.as_bytes())
                         .map_err(|e| Exception::throw_type(&ctx, &e.to_string()))?;
                     let target = match &fetch_url {
@@ -281,7 +313,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs
                     for (key, value) in &data.headers {
                         request = request.header(key, value);
                     }
-                    if let Some(body) = data.body {
+                    if let Some(body) = body_bytes {
                         request = request.body(body);
                     }
                     let request = request
@@ -335,11 +367,13 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs
                             });
                         }
                         Ok(ResponseData {
-                            status,
-                            headers,
+                            meta: ResponseMeta {
+                                status,
+                                headers,
+                                redirected: url != data.url,
+                                url,
+                            },
                             body,
-                            redirected: url != data.url,
-                            url,
                         })
                     };
                     let result: Result<ResponseData, String> = tokio::select! {
@@ -353,8 +387,14 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, options: &RuntimeOptions) -> rquickjs
                             ..event("error", &data.method, &data.url)
                         });
                     }
-                    serde_json::to_string(&result.map_err(|e| Exception::throw_message(&ctx, &e))?)
-                        .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))
+                    let resp = result.map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let meta = serde_json::to_string(&resp.meta)
+                        .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
+                    let body = TypedArray::new(ctx.clone(), resp.body)?;
+                    let out = Object::new(ctx.clone())?;
+                    out.set("meta", meta)?;
+                    out.set("body", body)?;
+                    Ok::<_, rquickjs::Error>(out)
                 }
             },
         )),
@@ -433,8 +473,9 @@ const BOOTSTRAP: &str = r#"
  }
  const fetch = async (input,init={}) => {
    const req=new Request(input,init); if(req.signal.aborted) throw req.signal.reason;
-   try { const result=JSON.parse(await __fetch(JSON.stringify({url:req.url,method:req.method,headers:Object.fromEntries(req.headers),body:['GET','HEAD'].includes(req.method)?null:Array.from(req._consume()),timeout:req.timeout,redirect:req.redirect}),req.signal));
-     return new Response(Buffer.from(result.body),result);
+   const payload=['GET','HEAD'].includes(req.method)?null:new Uint8Array(req._consume());
+   try { const raw=await __fetch(JSON.stringify({url:req.url,method:req.method,headers:Object.fromEntries(req.headers),timeout:req.timeout,redirect:req.redirect}),payload,req.signal);
+     return new Response(raw.body,JSON.parse(raw.meta));
    } catch(error) { if(req.signal.aborted) throw req.signal.reason; if(error.message==='AbortError') error.name='AbortError'; if(/timed out|timeout/i.test(error.message)) error.name='TimeoutError'; throw error; }
  };
  Object.assign(globalThis,{Headers,Request,Response,fetch});

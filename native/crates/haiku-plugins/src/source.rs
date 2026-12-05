@@ -406,6 +406,12 @@ impl Source {
             credentials.user = None;
         }
         self.persist_credentials()?;
+        let _ = self
+            .runtime
+            .read()
+            .await
+            .call("clearStorage", "null", Duration::from_secs(5))
+            .await;
         *self.needs_login.lock().unwrap() = true;
         remote
     }

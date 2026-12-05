@@ -34,8 +34,12 @@ fn refresh_progress(
     duration: Signal<f64>,
 ) {
     let progress = core.progress();
-    position.set(progress.position);
-    buffered.set(progress.buffered);
+    if position.get_untracked() != progress.position {
+        position.set(progress.position);
+    }
+    if buffered.get_untracked() != progress.buffered {
+        buffered.set(progress.buffered);
+    }
     let next_duration = if progress.duration.is_finite() && progress.duration > 0.0 {
         progress.duration
     } else {
@@ -143,10 +147,12 @@ impl CoreBridge {
                 loop {
                     let snapshot = states.borrow_and_update().clone();
                     state.set(snapshot.clone());
-                    let value = json(&snapshot, &projection_host);
-                    let callbacks: Vec<_> = listeners.0.borrow().values().cloned().collect();
-                    for listener in callbacks {
-                        listener.post(value.clone());
+                    if !listeners.0.borrow().is_empty() {
+                        let value = json(&snapshot, &projection_host);
+                        let callbacks: Vec<_> = listeners.0.borrow().values().cloned().collect();
+                        for listener in callbacks {
+                            listener.post(value.clone());
+                        }
                     }
                     // Paused/loading/hidden surfaces don't request animation frames.
                     loop {
@@ -596,6 +602,7 @@ impl Core {
             .await
             .map_err(|e| e.message)?;
         bridge.controller.shutdown();
+        crate::presentation::clear();
         global::<Option<Instance<Core>>>().set(None);
         Ok(())
     }

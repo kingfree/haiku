@@ -59,21 +59,32 @@ struct Segment {
 #[derive(Clone)]
 pub struct Stats {
     doc: Document<StatsState>,
+    device_id: String,
     current: Arc<Mutex<Option<Segment>>>,
     changes: tokio::sync::watch::Sender<u64>,
 }
 impl Stats {
     pub fn open(root: &Path) -> Result<Self, String> {
         let doc: Document<StatsState> = Document::open(root.join("stats.json"))?;
-        doc.edit(|s| {
-            s.events
-                .retain(|e| e.listened_sec.is_finite() && e.listened_sec >= 5.);
-            if s.events.len() > 5000 {
-                s.events.drain(..s.events.len() - 5000);
-            }
-        });
+        let snapshot = doc.get();
+        let device_id = snapshot.device_id.clone();
+        let needs_clean = snapshot.events.len() > 5000
+            || snapshot
+                .events
+                .iter()
+                .any(|e| !e.listened_sec.is_finite() || e.listened_sec < 5.);
+        if needs_clean {
+            doc.edit(|s| {
+                s.events
+                    .retain(|e| e.listened_sec.is_finite() && e.listened_sec >= 5.);
+                if s.events.len() > 5000 {
+                    s.events.drain(..s.events.len() - 5000);
+                }
+            });
+        }
         Ok(Self {
             doc,
+            device_id,
             current: Arc::default(),
             changes: tokio::sync::watch::channel(0).0,
         })
@@ -120,11 +131,11 @@ impl Stats {
             s.watermark = s.watermark.max(watermark);
             s.revision = s.revision.max(revision);
             let mut seen: BTreeSet<_> = s.events.iter().map(|e| e.event_id.clone()).collect();
-            s.events.extend(
-                remote
-                    .into_iter()
-                    .filter(|e| seen.insert(e.event_id.clone())),
-            );
+            s.events.extend(remote.into_iter().filter(|e| {
+                e.listened_sec.is_finite()
+                    && e.listened_sec >= 0.0
+                    && seen.insert(e.event_id.clone())
+            }));
             s.events.sort_by_key(|e| e.played_at);
             if s.events.len() > 5000 {
                 s.events.drain(..s.events.len() - 5000);
@@ -209,7 +220,7 @@ impl Stats {
         } else {
             let id = format!(
                 "{}|{}|{}|{}|{}",
-                self.doc.get().device_id,
+                self.device_id,
                 track.source,
                 track.id,
                 epoch,
@@ -309,8 +320,8 @@ impl Stats {
                 b["count"].as_u64().cmp(&a["count"].as_u64()).then_with(|| {
                     b["seconds"]
                         .as_f64()
-                        .partial_cmp(&a["seconds"].as_f64())
-                        .unwrap()
+                        .unwrap_or(0.0)
+                        .total_cmp(&a["seconds"].as_f64().unwrap_or(0.0))
                 })
             });
             values
@@ -323,6 +334,7 @@ impl Stats {
     }
 }
 fn add(v: &mut Value, seconds: f64) {
-    v["count"] = json!(v["count"].as_u64().unwrap() + 1);
-    v["seconds"] = json!(v["seconds"].as_f64().unwrap() + seconds);
+    v["count"] = json!(v["count"].as_u64().unwrap_or(0) + 1);
+    let next = v["seconds"].as_f64().unwrap_or(0.0) + if seconds.is_finite() { seconds } else { 0.0 };
+    v["seconds"] = json!(if next.is_finite() { next } else { f64::MAX });
 }

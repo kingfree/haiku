@@ -251,12 +251,13 @@ impl SettingsStore {
         let mut value = match crate::json_file::read::<Value>(&path).and_then(|raw| {
             raw.map(|mut raw| {
                 clamp_unsigned_fields(&mut raw);
-                serde_json::from_value::<Settings>(raw).map_err(std::io::Error::other)
+                serde_json::from_value::<Settings>(raw)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
             })
             .transpose()
         }) {
             Ok(value) => value.unwrap_or_default(),
-            Err(error) => {
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData && path.is_file() => {
                 let suffix = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
@@ -267,6 +268,7 @@ impl SettingsStore {
                 recovery = Some(format!("settings.json 损坏，原文件已备份：{error}"));
                 Settings::default()
             }
+            Err(error) => return Err(error.to_string()),
         };
         value.normalize();
         Ok(Self {

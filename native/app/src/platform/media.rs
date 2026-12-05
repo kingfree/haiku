@@ -155,11 +155,17 @@ pub(super) fn initialize(
     });
     let shortcut_settings = bridge.settings;
     let ready = signal(native_enabled && haiku_macos::lifecycle::native_host());
-    set_interval(Duration::from_millis(200), move || {
-        if native_enabled && !ready.get_untracked() && haiku_macos::lifecycle::native_host() {
-            ready.set(true);
-        }
-    });
+    if native_enabled && !ready.get_untracked() {
+        spawn(async move {
+            while !ready.get_untracked() {
+                if haiku_macos::lifecycle::native_host() {
+                    ready.set(true);
+                    break;
+                }
+                timer(Duration::from_millis(200)).await;
+            }
+        });
+    }
     super::menubar::initialize(bridge.clone(), ready, native_enabled);
     super::desktop_lyrics::initialize(bridge.clone(), ready, native_enabled);
     let registered = stored(false);

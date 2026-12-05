@@ -35,6 +35,7 @@ export function PlaylistsPage(p: {
   effect(() => { if (!counts().hasOwnershipSplit && scope() !== "all") scope.set("all"); });
   effect(() => { scope(); p.sourceId; list?.scrollToOffset({ offset: 0, animated: false }); });
   async function play(item: PluginPlaylistItem) {
+    if (busy()) return;
     busy.set(true);
     try {
       if (item.localOnlyId) await p.core.player.play(p.core.collections.tracks(item.localOnlyId) as unknown[], 0);

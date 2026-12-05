@@ -325,8 +325,11 @@ mod imp {
             let btn = self.play_btn;
             Queue::main().exec_async(move || unsafe {
                 let img = make_image(if playing { IC_PAUSE } else { IC_PLAY });
-                let _: () = msg_send![img, setAccessibilityDescription: ns_string(if playing {"playing"} else {"paused"})];
-                let _: () = msg_send![btn as id, setImage: img];
+                if img != nil {
+                    let _: () = msg_send![img, setAccessibilityDescription: ns_string(if playing {"playing"} else {"paused"})];
+                    let _: () = msg_send![btn as id, setImage: img];
+                    let _: () = msg_send![img, release];
+                }
             });
         }
 
@@ -335,8 +338,11 @@ mod imp {
             let btn = self.heart_btn;
             Queue::main().exec_async(move || unsafe {
                 let img = make_image(if fav { IC_LIKED } else { IC_LIKE });
-                let _: () = msg_send![img, setAccessibilityDescription: ns_string(if fav {"favorite"} else {"unfavorite"})];
-                let _: () = msg_send![btn as id, setImage: img];
+                if img != nil {
+                    let _: () = msg_send![img, setAccessibilityDescription: ns_string(if fav {"favorite"} else {"unfavorite"})];
+                    let _: () = msg_send![btn as id, setImage: img];
+                    let _: () = msg_send![img, release];
+                }
             });
         }
 
@@ -592,7 +598,7 @@ mod imp {
             let _: () = msg_send![key, release];
             let dark = style != nil && {
                 let utf8: *const std::os::raw::c_char = msg_send![style, UTF8String];
-                std::ffi::CStr::from_ptr(utf8).to_bytes() == b"Dark"
+                !utf8.is_null() && std::ffi::CStr::from_ptr(utf8).to_bytes() == b"Dark"
             };
             let name = NSString::alloc(nil).init_str(if dark {
                 "NSAppearanceNameDarkAqua"
@@ -1390,7 +1396,11 @@ mod imp {
     unsafe fn icon_button(frame: NSRect, bytes: &[u8], target: id, action: Sel) -> id {
         let btn: id = msg_send![class!(NSButton), alloc];
         let btn: id = msg_send![btn, initWithFrame: frame];
-        let _: () = msg_send![btn, setImage: make_image(bytes)];
+        let img = make_image(bytes);
+        if img != nil {
+            let _: () = msg_send![btn, setImage: img];
+            let _: () = msg_send![img, release];
+        }
         let _: () = msg_send![btn, setImagePosition: 1u64]; // NSImageOnly
         let _: () = msg_send![btn, setBordered: NO];
         let _: () = msg_send![btn, setButtonType: 5u64]; // NSMomentaryChange

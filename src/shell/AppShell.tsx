@@ -99,7 +99,7 @@ export function AppShell(props: {
   const canRefresh = () => !navigationBlocked() && !!refresh.current() && !refresh.current()!.disabled();
   const refreshPage = () => { if (canRefresh()) refresh.current()!.run(); };
   const shortcuts = { back: "mod+[", forward: "mod+]", refresh: "mod+shift+r", commands: "mod+k", settings: "mod+," };
-  keymap.bind(shortcuts.refresh, refreshPage, { when: "always" });
+  cleanup(keymap.bind(shortcuts.refresh, refreshPage, { when: "always" }));
   const appBindings = signal<Record<string,string>>({});
   const installed=new Map<string,{chord:string;stop:()=>void}>();
   const handlers:Record<string,()=>void>={navigateBack:goBack,navigateForward:goForward,openCommandPalette:showCommands,openSettings:showSettings,closeWindow:()=>win.hide()};

@@ -283,13 +283,15 @@ impl RealAudio {
     }
 }
 fn audio_error(message: String) -> Error {
-    let code = if message.to_lowercase().contains("unsupported") || message.contains("不支持") {
+    let code = if message.contains("Superseded") {
+        ErrorCode::Cancelled
+    } else if message.to_lowercase().contains("unsupported") || message.contains("不支持") {
         ErrorCode::UnsupportedFormat
     } else {
         ErrorCode::PlaybackError
     };
     let mut error = Error::new(code, message);
-    error.retriable = code != ErrorCode::UnsupportedFormat;
+    error.retriable = code == ErrorCode::PlaybackError;
     error
 }
 pub fn effects(settings: &Settings) -> AudioEffectsOptions {

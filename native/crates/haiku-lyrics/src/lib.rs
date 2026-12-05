@@ -217,12 +217,16 @@ pub fn merge_translation(lyrics: &mut Lyrics, translation_text: &str) {
     if trans.lines.is_empty() {
         return;
     }
+    let tlines = &trans.lines;
     for line in lyrics.lines.iter_mut() {
         if line.translation.is_some() {
             continue;
         }
+        // trans.lines 已按 `at` 升序排列，二分定位最近邻即可（同距离保留靠前条目，语义与原遍历一致）。
+        let pos = tlines.partition_point(|t| t.at < line.at);
         let mut best: Option<(f64, &str)> = None;
-        for t in &trans.lines {
+        for idx in pos.saturating_sub(1)..=(pos.min(tlines.len() - 1)) {
+            let t = &tlines[idx];
             let d = (t.at - line.at).abs();
             if d <= 0.5 && best.map(|(bd, _)| d < bd).unwrap_or(true) {
                 best = Some((d, t.text.as_str()));
@@ -244,6 +248,9 @@ fn parse_krc_line(line: &str) -> Option<LyricLine> {
     let (start_ms, dur_ms) = head.split_once(',')?;
     let line_start = start_ms.trim().parse::<f64>().ok()? / 1000.0;
     let line_dur = dur_ms.trim().parse::<f64>().ok()? / 1000.0;
+    if !line_start.is_finite() || line_start < 0.0 || !line_dur.is_finite() || line_dur < 0.0 {
+        return None;
+    }
     let body = &rest[close + 1..];
 
     let mut words: Vec<Word> = Vec::new();
@@ -258,6 +265,9 @@ fn parse_krc_line(line: &str) -> Option<LyricLine> {
         let mut it = tag.split(',');
         let off = it.next()?.trim().parse::<f64>().ok()? / 1000.0;
         let wdur = it.next()?.trim().parse::<f64>().ok()? / 1000.0;
+        if !off.is_finite() || off < 0.0 || !wdur.is_finite() || wdur < 0.0 {
+            return None;
+        }
         // 该字文本 = 到下一个 `<` 之前的内容。
         let next = after.find('<').unwrap_or(after.len());
         let wtext = &after[..next];
@@ -472,15 +482,16 @@ fn split_stamps(line: &str) -> (Vec<f64>, &str) {
 fn parse_timestamp(s: &str) -> Option<f64> {
     let (mm, rest) = s.split_once(':')?;
     let minutes: f64 = mm.trim().parse().ok()?;
-    if minutes < 0.0 {
+    if !minutes.is_finite() || minutes < 0.0 {
         return None;
     }
     // rest 可能是 "ss" 或 "ss.xx"。
     let seconds: f64 = rest.trim().parse().ok()?;
-    if seconds < 0.0 {
+    if !seconds.is_finite() || seconds < 0.0 {
         return None;
     }
-    Some(minutes * 60.0 + seconds)
+    let total = minutes * 60.0 + seconds;
+    total.is_finite().then_some(total)
 }
 
 /// 判断是否为 `[key:value]` 形式的元数据标签（如 `[ar:周杰伦]`），用于纯文本场景的过滤。

@@ -118,6 +118,7 @@ struct State {
     status: Status,
     closed: bool,
     cycle: u64,
+    last_pushed: bool,
     last_result: Result<()>,
     progress: BTreeMap<String, Value>,
 }
@@ -193,6 +194,7 @@ impl Service {
                 status: status.clone(),
                 closed: false,
                 cycle: 0,
+                last_pushed: false,
                 last_result: Ok(()),
                 progress,
             }),
@@ -463,7 +465,7 @@ impl Service {
         {
             let mut state = self.state.lock().unwrap();
             Self::check(&state, session.epoch)?;
-            if cycle != state.cycle {
+            if cycle != state.cycle && (pull_only || state.last_pushed) {
                 return state.last_result.clone();
             }
             if state.status.busy {
@@ -478,6 +480,7 @@ impl Service {
             let mut state = self.state.lock().unwrap();
             if Self::check(&state, session.epoch).is_ok() {
                 state.cycle += 1;
+                state.last_pushed = !pull_only && result.is_ok();
                 state.last_result = result.clone();
                 if result.is_ok() {
                     state.status.last_synced = now();

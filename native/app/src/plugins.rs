@@ -68,55 +68,55 @@ impl PluginService {
         Owner::detached().run(|| {
             spawn(async move {
                 while running.get() {
-                    loop {
-                        match events.try_recv() {
-                            Ok(event) => {
-                                if event["kind"] == "automation" {
-                                    Self::automation_event(&notices, &task_listeners, &running, &event);
-                                    continue;
-                                }
-                                if event["type"].as_str() == Some("log")
-                                    || event.get("level").is_some()
-                                {
-                                    let logs = logs.clone();
-                                    let entry = event.clone();
-                                    spawn(async move {
-                                        let _ = blocking(move || {
-                                            if entry["level"] == "error" {
-                                                logs.notify(
-                                                    "error",
-                                                    "插件执行失败",
-                                                    entry["message"].as_str(),
-                                                );
-                                            }
-                                            logs.add(
-                                                "plugin",
-                                                entry["level"].as_str().unwrap_or("info"),
-                                                entry["sourceId"]
-                                                    .as_str()
-                                                    .or_else(|| entry["pluginId"].as_str())
-                                                    .unwrap_or("plugin"),
-                                                None,
-                                                entry["message"].as_str().unwrap_or("插件事件"),
-                                                Some(&entry.to_string()),
-                                            )
-                                        })
-                                        .await;
-                                    });
-                                }
-                                let callbacks: Vec<_> =
-                                    listeners.0.borrow().values().cloned().collect();
-                                for callback in callbacks {
-                                    if running.get() {
-                                        callback.post(event.clone());
-                                    }
+                    match events.recv().await {
+                        Ok(event) => {
+                            if !running.get() {
+                                break;
+                            }
+                            if event["kind"] == "automation" {
+                                Self::automation_event(&notices, &task_listeners, &running, &event);
+                                continue;
+                            }
+                            if event["type"].as_str() == Some("log")
+                                || event.get("level").is_some()
+                            {
+                                let logs = logs.clone();
+                                let entry = event.clone();
+                                spawn(async move {
+                                    let _ = blocking(move || {
+                                        if entry["level"] == "error" {
+                                            logs.notify(
+                                                "error",
+                                                "插件执行失败",
+                                                entry["message"].as_str(),
+                                            );
+                                        }
+                                        logs.add(
+                                            "plugin",
+                                            entry["level"].as_str().unwrap_or("info"),
+                                            entry["sourceId"]
+                                                .as_str()
+                                                .or_else(|| entry["pluginId"].as_str())
+                                                .unwrap_or("plugin"),
+                                            None,
+                                            entry["message"].as_str().unwrap_or("插件事件"),
+                                            Some(&entry.to_string()),
+                                        )
+                                    })
+                                    .await;
+                                });
+                            }
+                            let callbacks: Vec<_> =
+                                listeners.0.borrow().values().cloned().collect();
+                            for callback in callbacks {
+                                if running.get() {
+                                    callback.post(event.clone());
                                 }
                             }
-                            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
-                            Err(_) => break,
                         }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
-                    timer(std::time::Duration::from_millis(100)).await;
                 }
             });
         });
@@ -721,13 +721,13 @@ impl PluginService {
         if let Some(handle) = handle {
             let sources = remote.tracks.borrow();
             let source = sources.get(&handle).ok_or("曲目列表已释放")?;
-            *source.0.borrow_mut() = tracks;
+            *source.tracks.borrow_mut() = tracks;
             if let Some(s) = crate::track_source::get(handle) {
                 s.refresh();
             }
             Ok(handle)
         } else {
-            let source = Rc::new(crate::sources::RemoteTracks(RefCell::new(tracks)));
+            let source = Rc::new(crate::sources::RemoteTracks::new(tracks));
             let id = remote
                 .owner
                 .run(|| crate::track_source::register(source.clone()));
