@@ -6,10 +6,10 @@ import { LIQUID_DOCK_BOTTOM_GAP, LIQUID_DOCK_HEIGHT, LIQUID_DOCK_LIFT, LIQUID_DO
 import { NavBar, navBarHeight, ScrollBackplate } from "./ui/kit";
 import { SettingsScreen } from "./pages/settings";
 import type { SettingsContext } from "./pages/settings/context";
-import { cleanup, computed, createAnimatedValue, effect, Image, nativeComponent, pixelRatio, platform, reduceMotion, safeArea, token, Scroll, signal, Text, View, type AnimatedNode } from "nsh";
+import { cleanup, computed, createAnimatedValue, effect, Image, nativeComponent, pixelRatio, platform, reduceMotion, safeArea, token, Scroll, signal, Text, View, windowSize, type AnimatedNode, type ScrollRef } from "nsh";
 import { hexToOklch } from "../ui/theme/palette";
 import { Button, createNavStack, NavPage, NavStack, type StatusBar } from "nsh/base";
-import { BackHandler } from "nsh/mobile";
+import { BackHandler, Haptics } from "nsh/mobile";
 import { createPlugins } from "../state/plugins";
 import { createAppearance } from "../ui/theme";
 import { PlaylistsPage } from "./pages/PlaylistsPage";
@@ -67,17 +67,82 @@ const dockItems: readonly LiquidTabItem[] = [
   { id: "me", label: "我的", icon: "user" },
 ];
 
-function SubSwitcher(p: { items: readonly string[]; selected: number; select: (index: number) => void }) {
-  return <View role="tablist" class="flex-row items-baseline gap-4">
+const SUB_PILL_WIDTH = 16;
+
+function SubSwitcher(p: {
+  items: readonly string[];
+  selected: number;
+  progress: AnimatedNode;
+  select: (index: number) => void;
+}) {
+  const frames = signal<{ x: number; w: number }[]>(p.items.map(() => ({ x: 0, w: 0 })));
+  const ready = () => frames().length === p.items.length && frames().every(f => f.w > 0);
+  const indicatorX = computed(() => {
+    const fs = frames();
+    if (fs.length < 2 || !ready()) return 0;
+    return p.progress.interpolate({
+      inputRange: fs.map((_, i) => i),
+      outputRange: fs.map(f => f.x + (f.w - SUB_PILL_WIDTH) / 2),
+      extrapolate: "clamp",
+    });
+  });
+  const indicatorScaleX = computed(() => p.progress.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [1, 1.75, 1],
+    extrapolate: "clamp",
+  }));
+
+  function recordFrame(index: number, x: number, w: number) {
+    const prev = frames();
+    if (prev[index]?.x === x && prev[index]?.w === w) return;
+    const next = prev.slice();
+    next[index] = { x, w };
+    frames.set(next);
+  }
+
+  return <View role="tablist" class="relative flex-row items-center gap-4">
     <Each of={p.items}>{(label, i) => {
-      const active = () => p.selected === i();
-      return <Button role="tab" selected={active()} accessibilityLabel={label()} onPress={() => p.select(i())}
+      const idx = i();
+      const active = () => p.selected === idx;
+      const weight = computed(() => p.progress.interpolate({
+        inputRange: [idx - 1, idx, idx + 1],
+        outputRange: [0, 1, 0],
+        extrapolate: "clamp",
+      }));
+      const inactiveOpacity = computed(() => weight().interpolate({
+        inputRange: [0, 1],
+        outputRange: [0.85, 0],
+        extrapolate: "clamp",
+      }));
+      const scale = computed(() => weight().interpolate({
+        inputRange: [0, 1],
+        outputRange: [0.76, 1],
+        extrapolate: "clamp",
+      }));
+      const translateY = computed(() => weight().interpolate({
+        inputRange: [0, 1],
+        outputRange: [1.5, 0],
+        extrapolate: "clamp",
+      }));
+      return <Button role="tab" selected={active()} accessibilityLabel={label()} onPress={() => p.select(idx)}
+        onLayout={e => recordFrame(idx, e.bounds.origin.x, e.bounds.size.width)}
         class={`h-11 justify-center active:opacity-60 ${focus}`}>
-        <Text class={active() ? "text-[22px] font-bold text-foreground" : "text-[16px] font-medium text-muted-foreground"}>
-          {label()}
-        </Text>
+        <View class="items-center justify-center"
+          style={{ transformOrigin: "center bottom", transform: [{ translateY: translateY() }, { scale: scale() }] }}>
+          <Text class="text-[22px] font-medium text-muted-foreground"
+            style={{ lineHeight: 28, numberOfLines: 1, opacity: inactiveOpacity() }}>{label()}</Text>
+          <Text class="absolute text-[22px] font-bold text-foreground"
+            style={{ lineHeight: 28, numberOfLines: 1, opacity: weight() }}>{label()}</Text>
+        </View>
       </Button>;
     }}</Each>
+    <If when={ready()}>
+      <View class="absolute bottom-1 left-0 h-[3px] rounded-full bg-primary pointer-events-none"
+        style={{
+          width: SUB_PILL_WIDTH,
+          transform: [{ translateX: indicatorX() }, { scaleX: indicatorScaleX() }],
+        }} />
+    </If>
   </View>;
 }
 
@@ -86,13 +151,21 @@ function Home(p: {
   dockCollapse: AnimatedNode; onDockCollapsed: (collapsed: boolean) => void; push: (route: MobileRoute) => void;
 }) {
   const tab = signal(0), discoverSub = signal(0), librarySub = signal(0), creatingPlaylist = signal(false);
+  const pagerWidth = signal(windowSize().width);
+  const discoverOffset = createAnimatedValue(0), libraryOffset = createAnimatedValue(0);
+  let discoverPager: ScrollRef | undefined, libraryPager: ScrollRef | undefined;
+
+  const discoverProgress = computed(() =>
+    discoverOffset.interpolate({ inputRange: [0, Math.max(1, pagerWidth())], outputRange: [0, 1], extrapolate: "clamp" }));
+  const libraryProgress = computed(() =>
+    libraryOffset.interpolate({ inputRange: [0, Math.max(1, pagerWidth())], outputRange: [0, 1], extrapolate: "clamp" }));
+
   const sources = useSource(p, undefined, "homeSourceId");
   const current = () => sources.available().find(s => s.id === sources.selected());
   // Five retained scroll owners: 0=推荐, 1=分类, 2=歌单, 3=收藏, 4=我的.
   const scrolls = Array.from({ length: 5 }, () => createHomeScroll());
   const activeSlot = () => tab() === 0 ? discoverSub() : tab() === 1 ? 2 + librarySub() : 4;
   const active = (slot: number) => p.active && activeSlot() === slot;
-  const panel = (slot: number) => activeSlot() === slot ? "flex-1" : "hidden";
   const selectedScroll = () => scrolls[activeSlot()];
 
   function switchTab(next: number) {
@@ -100,12 +173,38 @@ function Home(p: {
     scrolls[activeSlot()].reset();
   }
   function switchDiscover(next: number) {
+    if (next !== discoverSub()) Haptics.selection();
     discoverSub.set(next);
     scrolls[next].reset();
+    discoverPager?.scrollTo({ x: pagerWidth() * next, animated: !reduceMotion() });
   }
   function switchLibrary(next: number) {
+    if (next !== librarySub()) Haptics.selection();
     librarySub.set(next);
     scrolls[2 + next].reset();
+    libraryPager?.scrollTo({ x: pagerWidth() * next, animated: !reduceMotion() });
+  }
+  function onDiscoverSwipeEnd(offsetX: number) {
+    const next = Math.min(1, Math.max(0, Math.round(offsetX / Math.max(1, pagerWidth()))));
+    if (next !== discoverSub()) {
+      Haptics.selection();
+      discoverSub.set(next);
+      scrolls[next].reset();
+    }
+  }
+  function onLibrarySwipeEnd(offsetX: number) {
+    const next = Math.min(1, Math.max(0, Math.round(offsetX / Math.max(1, pagerWidth()))));
+    if (next !== librarySub()) {
+      Haptics.selection();
+      librarySub.set(next);
+      scrolls[2 + next].reset();
+    }
+  }
+  function resizePagers(next: number) {
+    if (next <= 0 || next === pagerWidth()) return;
+    pagerWidth.set(next);
+    discoverPager?.scrollTo({ x: next * discoverSub(), animated: false });
+    libraryPager?.scrollTo({ x: next * librarySub(), animated: false });
   }
 
   effect(() => {
@@ -125,18 +224,38 @@ function Home(p: {
       onSelect={id => void sources.select(id).catch(e => toast.show({ title: "保存来源失败", description: errorMessage(e), tone: "error" }))} />
   </If>;
 
-  return <View class="flex-1 bg-background">
-    <View class={panel(0)}><DiscoverPage scroll={scrolls[0]} core={p.core} snapshot={p.snapshot} source={sources} active={active(0)} bottomInset={p.bottom} open={card => p.push(detailRoute(card))} /></View>
-    <View class={panel(1)}><CategoriesPage scroll={scrolls[1]} core={p.core} source={current()} active={active(1)} bottom={p.bottom} push={p.push} /></View>
-    <View class={panel(2)}><PlaylistsPage scroll={scrolls[2]} core={p.core} snapshot={p.snapshot} sourceId={sources.selected()} active={active(2)} bottomInset={p.bottom} open={p.push} /></View>
-    <View class={panel(3)}><FavoritesPage scroll={scrolls[3]} core={p.core} bottom={p.bottom} creating={creatingPlaylist} push={p.push} /></View>
-    <View class={panel(4)}><MePage {...p.settingsContext} homeScroll={scrolls[4]} /></View>
+  return <View class="flex-1 bg-background" onLayout={e => resizePagers(e.bounds.size.width)}>
+    <View class={tab() === 0 ? "flex-1" : "hidden"}>
+      <Scroll horizontal pagingEnabled scrollbar={false} class="flex-1" contentClass="flex-row items-stretch"
+        ref={r => { discoverPager = r; }} scrollValue={discoverOffset}
+        onScrollEnd={e => onDiscoverSwipeEnd(e.offset.x)}>
+        <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
+          <DiscoverPage scroll={scrolls[0]} core={p.core} snapshot={p.snapshot} source={sources} active={active(0)} bottomInset={p.bottom} open={card => p.push(detailRoute(card))} />
+        </View>
+        <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
+          <CategoriesPage scroll={scrolls[1]} core={p.core} source={current()} active={active(1)} bottom={p.bottom} push={p.push} />
+        </View>
+      </Scroll>
+    </View>
+    <View class={tab() === 1 ? "flex-1" : "hidden"}>
+      <Scroll horizontal pagingEnabled scrollbar={false} class="flex-1" contentClass="flex-row items-stretch"
+        ref={r => { libraryPager = r; }} scrollValue={libraryOffset}
+        onScrollEnd={e => onLibrarySwipeEnd(e.offset.x)}>
+        <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
+          <PlaylistsPage scroll={scrolls[2]} core={p.core} snapshot={p.snapshot} sourceId={sources.selected()} active={active(2)} bottomInset={p.bottom} open={p.push} />
+        </View>
+        <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
+          <FavoritesPage scroll={scrolls[3]} core={p.core} bottom={p.bottom} creating={creatingPlaylist} push={p.push} />
+        </View>
+      </Scroll>
+    </View>
+    <View class={tab() === 2 ? "flex-1" : "hidden"}><MePage {...p.settingsContext} homeScroll={scrolls[4]} /></View>
 
     <ScrollBackplate scroll={selectedScroll().y} height={homeHeaderHeight()} />
     <View class="absolute inset-x-0 flex-row items-center justify-between px-(--mobile-page-inset)"
       style={{ top: safeArea().top, height: 52, pointerEvents: "box-none" }}>
-      <If when={tab() === 0}><SubSwitcher items={["推荐", "分类"]} selected={discoverSub()} select={switchDiscover} /></If>
-      <If when={tab() === 1}><SubSwitcher items={["歌单", "收藏"]} selected={librarySub()} select={switchLibrary} /></If>
+      <If when={tab() === 0}><SubSwitcher items={["推荐", "分类"]} selected={discoverSub()} progress={discoverProgress()} select={switchDiscover} /></If>
+      <If when={tab() === 1}><SubSwitcher items={["歌单", "收藏"]} selected={librarySub()} progress={libraryProgress()} select={switchLibrary} /></If>
       <If when={tab() === 2}><Text role="header" class="text-[22px] font-bold text-foreground">我的</Text></If>
       <If when={showSourcePicker()}>{sourceControl()}</If>
       <If when={tab() === 1 && librarySub() === 1}>
