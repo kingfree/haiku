@@ -1,4 +1,4 @@
-import { homeContentInset, type HomeScroll } from "../ui/homeScroll";
+import { homeContentInset, type HomeScroll, homeScrollThrottle } from "../ui/homeScroll";
 import { List, signal, Text, token, View, type ListRef } from "nsh";
 import { Button, createPullRefresh, RefreshIndicator, refreshIndicator } from "../ui/kit";
 import type { Core } from "haiku/native";
@@ -26,7 +26,7 @@ export function DiscoverPage(props: {
       core={props.core} playingKey={playing()} fallbackCover={home.current()?.fallbackCover} open={props.open} />;
   }
   return <View class="flex-1 bg-background">
-    <List scrollValue={props.scroll.y} ref={node => { list = node; }} class="flex-1" each={sections.rest()} keyExtractor={row => row.id}
+    <List scrollValue={props.scroll.y} onScroll={props.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} ref={node => { list = node; }} class="flex-1" each={sections.rest()} keyExtractor={row => row.id}
       onLayout={e => width.set(e.bounds.size.width)} estimatedItemSize={width() ? feedRowHeight(width(), columns) : token("mobile-feed-estimate")}
       contentStyle={{ paddingBottom: props.bottomInset }}
       refreshIndicator={refreshIndicator} pullValue={refresh.pull} refreshing={refresh.refreshing()} onRefresh={refresh.onRefresh()}
@@ -48,6 +48,6 @@ export function DiscoverPage(props: {
       </View>}>
       {shelf}
     </List>
-    <If when={!!source()}><RefreshIndicator top={homeContentInset()} translateY={props.scroll.translateY()} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
+    <If when={!!source()}><RefreshIndicator top={homeContentInset()} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
   </View>;
 }

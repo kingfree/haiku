@@ -1,4 +1,4 @@
-import { homeContentInset, type HomeScroll } from "../ui/homeScroll";
+import { homeContentInset, type HomeScroll, homeScrollThrottle } from "../ui/homeScroll";
 import { computed, effect, List, signal, Text, token, View, type ListRef } from "nsh";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../../state/plugins";
@@ -42,7 +42,7 @@ export function PlaylistsPage(p: {
     } catch (e) { toast.show({ title: "播放失败", description: errorMessage(e), tone: "error" }); }
     finally { busy.set(false); }
   }
-  return <View class="flex-1"><List scrollValue={p.scroll.y} class="flex-1" ref={r => { list = r; }} each={items()} keyExtractor={i => i.key}
+  return <View class="flex-1"><List scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" ref={r => { list = r; }} each={items()} keyExtractor={i => i.key}
     estimatedItemSize={token("mobile-playlist-row-height")} contentStyle={{ paddingBottom: p.bottomInset }}
     refreshIndicator={refreshKey() ? refreshIndicator : undefined} refreshing={refresh.refreshing()} pullValue={refresh.pull} onRefresh={refresh.onRefresh()}
     header={<View style={{ paddingTop: homeContentInset() }}>
@@ -75,6 +75,6 @@ export function PlaylistsPage(p: {
     </View>}>
     {item => <PlaylistSleeve item={item()} busy={busy()} play={() => void play(item())} open={() => p.open({ kind: "source", reference: item().reference, title: item().title, cover: item().cover })} />}
   </List>
-  <If when={!!refreshKey()}><RefreshIndicator top={homeContentInset()} translateY={p.scroll.translateY()} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
+  <If when={!!refreshKey()}><RefreshIndicator top={homeContentInset()} pull={refresh.pull} refreshing={refresh.refreshing()} /></If>
   </View>;
 }

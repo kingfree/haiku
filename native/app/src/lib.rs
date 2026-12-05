@@ -71,73 +71,93 @@ fn android_views(components: &nsh::Components) {
 fn native(registry: &mut Registry) {
     registry.assets(assets!());
     // In addition to embedded first-launch installation bytes, ship readable
-    // plugin resources through NSH's asset collector.
+    // plugin resources through NSH's asset collector. As with `assets!`, the
+    // source path is kept only where NSH reads it (development builds and the
+    // declarations build that collects assets), so a packaged binary carries
+    // no path of the machine that built it.
     macro_rules! plugin_asset {
         ($path:literal) => {
             nsh_core::element::AssetFile {
                 uri: concat!("asset:/plugins/", $path),
-                source: concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/", $path),
+                source: if cfg!(debug_assertions) || nsh_core::element::DECLARATIONS {
+                    Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/", $path))
+                } else {
+                    None
+                },
                 kind: nsh_core::element::AssetKind::File,
             }
         };
     }
-    registry.assets(&[
-        plugin_asset!("subsonic/plugin.ts"),
-        plugin_asset!("subsonic/logo.png"),
-        plugin_asset!("subsonic/fixtures/contract.json"),
-        plugin_asset!("feiniu/plugin.ts"),
-        plugin_asset!("feiniu/logo.png"),
-        plugin_asset!("feiniu/fixtures/contract.json"),
-    ]);
+    registry.assets(
+        const {
+            &[
+            plugin_asset!("subsonic/plugin.ts"),
+            plugin_asset!("subsonic/logo.png"),
+            plugin_asset!("subsonic/fixtures/contract.json"),
+            plugin_asset!("feiniu/plugin.ts"),
+            plugin_asset!("feiniu/logo.png"),
+            plugin_asset!("feiniu/fixtures/contract.json"),
+            ]
+        },
+    );
     macro_rules! ui_asset {
         ($path:literal) => {
             nsh_core::element::AssetFile {
                 uri: concat!("asset:/ui/", $path),
-                source: concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/", $path),
+                source: if cfg!(debug_assertions) || nsh_core::element::DECLARATIONS {
+                    Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/", $path))
+                } else {
+                    None
+                },
                 kind: nsh_core::element::AssetKind::File,
             }
         };
     }
-    registry.assets(&[
-        ui_asset!("player/desktop-disc.png"),
-        ui_asset!("player/desktop-disc.NOTICE.txt"),
-        ui_asset!("icons/home-simple.svg"),
-        ui_asset!("icons/view-grid.svg"),
-        ui_asset!("icons/antenna.svg"),
-        ui_asset!("icons/search.svg"),
-        ui_asset!("icons/music-double-note.svg"),
-        ui_asset!("icons/heart.svg"),
-        ui_asset!("icons/clock.svg"),
-        ui_asset!("icons/stats-up-square.svg"),
-        ui_asset!("icons/download.svg"),
-        ui_asset!("icons/harmonyos-download.svg"),
-        ui_asset!("icons/harmonyos-heart.svg"),
-        ui_asset!("icons/harmonyos-heart-fill.svg"),
-        ui_asset!("icons/harmonyos-dot-grid-1x2.svg"),
-        ui_asset!("icons/settings.svg"),
-        ui_asset!("icons/nav-arrow-left.svg"),
-        ui_asset!("icons/nav-arrow-right.svg"),
-        ui_asset!("icons/nav-arrow-down.svg"),
-        ui_asset!("icons/xmark.svg"),
-        ui_asset!("icons/warning-circle.svg"),
-        ui_asset!("icons/plus.svg"),
-        ui_asset!("icons/check.svg"),
-        ui_asset!("icons/palette.svg"),
-        ui_asset!("icons/user.svg"),
-        ui_asset!("icons/play.svg"),
-        ui_asset!("icons/pause.svg"),
-        ui_asset!("icons/skip-next.svg"),
-        ui_asset!("icons/skip-prev.svg"),
-        ui_asset!("icons/playlist.svg"),
-        ui_asset!("icons/closed-captions-tag.svg"),
-        ui_asset!("icons/folder.svg"),
-        ui_asset!("icons/plug-type-a.svg"),
-        ui_asset!("icons/refresh-double.svg"),
-        ui_asset!("icons/key-command.svg"),
-        ui_asset!("icons/code-brackets.svg"),
-        ui_asset!("icons/minus.svg"),
-        ui_asset!("icons/square.svg"),
-    ]);
+    registry.assets(
+        const {
+            &[
+            ui_asset!("player/desktop-disc.png"),
+            ui_asset!("icon/toast.png"),
+            ui_asset!("player/desktop-disc.NOTICE.txt"),
+            ui_asset!("icons/home-simple.svg"),
+            ui_asset!("icons/view-grid.svg"),
+            ui_asset!("icons/antenna.svg"),
+            ui_asset!("icons/search.svg"),
+            ui_asset!("icons/music-double-note.svg"),
+            ui_asset!("icons/heart.svg"),
+            ui_asset!("icons/clock.svg"),
+            ui_asset!("icons/stats-up-square.svg"),
+            ui_asset!("icons/download.svg"),
+            ui_asset!("icons/harmonyos-download.svg"),
+            ui_asset!("icons/harmonyos-heart.svg"),
+            ui_asset!("icons/harmonyos-heart-fill.svg"),
+            ui_asset!("icons/harmonyos-dot-grid-1x2.svg"),
+            ui_asset!("icons/settings.svg"),
+            ui_asset!("icons/nav-arrow-left.svg"),
+            ui_asset!("icons/nav-arrow-right.svg"),
+            ui_asset!("icons/nav-arrow-down.svg"),
+            ui_asset!("icons/xmark.svg"),
+            ui_asset!("icons/warning-circle.svg"),
+            ui_asset!("icons/plus.svg"),
+            ui_asset!("icons/check.svg"),
+            ui_asset!("icons/palette.svg"),
+            ui_asset!("icons/user.svg"),
+            ui_asset!("icons/play.svg"),
+            ui_asset!("icons/pause.svg"),
+            ui_asset!("icons/skip-next.svg"),
+            ui_asset!("icons/skip-prev.svg"),
+            ui_asset!("icons/playlist.svg"),
+            ui_asset!("icons/closed-captions-tag.svg"),
+            ui_asset!("icons/folder.svg"),
+            ui_asset!("icons/plug-type-a.svg"),
+            ui_asset!("icons/refresh-double.svg"),
+            ui_asset!("icons/key-command.svg"),
+            ui_asset!("icons/code-brackets.svg"),
+            ui_asset!("icons/minus.svg"),
+            ui_asset!("icons/square.svg"),
+            ]
+        },
+    );
     registry.class::<Core>();
     registry.register::<CommandKeyboard>();
     registry.register::<TrackList>();

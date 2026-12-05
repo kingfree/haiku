@@ -1,4 +1,4 @@
-import { homeContentInset, type HomeScroll } from "../ui/homeScroll";
+import { homeContentInset, type HomeScroll, homeScrollThrottle } from "../ui/homeScroll";
 import { computed, createAnimatedValue, List, signal, Text, token, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import type { Core } from "haiku/native";
@@ -34,7 +34,7 @@ export function FavoritesPage(p: { scroll: HomeScroll; core: Core; bottom: numbe
   const items = computed(() => mirror.collections().filter(c => c.kind !== "plugin"));
   const name = signal(""), creating = signal(false);
   const open = (id: string, title: string) => p.push({ kind: "local", id, title });
-  return <View class="flex-1"><List scrollValue={p.scroll.y} class="flex-1" each={items()} keyExtractor={c => c.id}
+  return <View class="flex-1"><List scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" each={items()} keyExtractor={c => c.id}
     estimatedItemSize={token("mobile-local-row")} contentStyle={{ paddingTop: homeContentInset(),
       paddingBottom: p.bottom + token("mobile-touch-target") + token("mobile-card-gap") }}>
     {c => {

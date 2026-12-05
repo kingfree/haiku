@@ -1,4 +1,5 @@
-import { platform, Share } from "nsh";
+import { platform } from "nsh";
+import { Share } from "nsh-extra";
 import { Core, BackupService, PluginService } from "haiku/native";
 import type { PageProps } from "./context";
 

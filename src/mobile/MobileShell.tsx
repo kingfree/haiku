@@ -1,14 +1,15 @@
 import { createSettings } from "../state/settings";
 import { backupSettings } from "../state/backupSettings";
 import { MePage } from "./pages/MePage";
-import { createHomeScroll } from "./ui/homeScroll";
+import { createHomeScroll, homeContentInset } from "./ui/homeScroll";
 import { GlassTabs } from "./ui/GlassTabs";
 import { NavBar, navBarHeight, ScrollBackplate } from "./ui/kit";
 import { SettingsScreen } from "./pages/settings";
 import type { SettingsContext } from "./pages/settings/context";
-import { createAnimatedValue, effect, Image, nativeComponent, platform, safeArea, token, Scroll, signal, Text, View } from "nsh";
+import { createAnimatedValue, effect, Image, nativeComponent, platform, reduceMotion, safeArea, token, Scroll, signal, Text, View } from "nsh";
 import { hexToOklch } from "../ui/theme/palette";
 import { Button, createNavStack, NavPage, NavStack, type StatusBar } from "nsh/base";
+import { BackHandler } from "nsh/mobile";
 import { createPlugins } from "../state/plugins";
 import { createAppearance } from "../ui/theme";
 import { PlaylistsPage } from "./pages/PlaylistsPage";
@@ -66,32 +67,46 @@ function Home(p: { core: Core; snapshot: PluginSnapshot; active: boolean; bottom
   const panel = (i: number) => tab() === i ? "flex-1" : "hidden";
   const scrolls = titles.map(() => createHomeScroll());
   const selectedScroll = () => scrolls[tab()];
-  const searchHeight = () => token("mobile-discover-bar-height");
-  const tabsHeight = () => token("mobile-home-tabs");
+  const pinned = () => selectedScroll().pinned();
+  // Both header layouts stay mounted and cross-fade natively; only the visible one takes touches.
+  const compact = createAnimatedValue(0), expanded = compact.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+  effect(() => {
+    const target = pinned() ? 1 : 0;
+    if (reduceMotion()) compact.set(target);
+    else void compact.timing(target, { duration: 200, easing: "easeOut" });
+  });
+  const sourceControl = () => <If when={!!current()} else={<Button accessibilityLabel="添加音乐来源" class="size-(--mobile-source-button-size) shrink-0 rounded-full items-center justify-center active:opacity-60"
+    hitSlop={(token("mobile-touch-target") - token("mobile-source-button-size")) / 2} onPress={() => p.push({ kind: "setting", page: "plugins", title: "来源与插件" })}><Icon name="radio" small /></Button>}>
+    <SourcePicker sources={sources.available()} current={current()!} onSelect={id => void sources.select(id).catch(e => toast.show({ title: "保存来源失败", description: errorMessage(e), tone: "error" }))} /></If>;
+  const openSearch = () => p.push({ kind: "search" });
+  const row = "absolute inset-0 flex-row items-center px-(--mobile-page-inset)";
   return <View class="flex-1 bg-background">
     <View class={panel(0)}><DiscoverPage scroll={scrolls[0]} core={p.core} snapshot={p.snapshot} source={sources} active={active(0)} bottomInset={p.bottom} open={card => p.push(detailRoute(card))} /></View>
     <View class={panel(1)}><PlaylistsPage scroll={scrolls[1]} core={p.core} snapshot={p.snapshot} sourceId={sources.selected()} active={active(1)} bottomInset={p.bottom} open={p.push} /></View>
     <View class={panel(2)}><CategoriesPage scroll={scrolls[2]} core={p.core} source={current()} active={active(2)} bottom={p.bottom} push={p.push} /></View>
     <View class={panel(3)}><FavoritesPage scroll={scrolls[3]} core={p.core} bottom={p.bottom} push={p.push} /></View>
-    <ScrollBackplate scroll={selectedScroll().y} height={safeArea().top + tabsHeight()}
-      fadeRange={[searchHeight(), searchHeight() + token("mobile-discover-bar-fade")]} />
-    <View class="absolute inset-x-0 overflow-hidden" style={{ top: safeArea().top, height: searchHeight() + token("mobile-touch-target"), pointerEvents: "box-none" }}>
-      <View style={{ transform: [{ translateY: selectedScroll().translateY() }], pointerEvents: "box-none" }}>
-        <View class="h-(--mobile-discover-bar-height) flex-row items-center px-(--mobile-page-inset) gap-(--mobile-page-inset)">
-          <SearchField onOpen={() => p.push({ kind: "search" })} trailing={<If when={!!current()} else={<Button accessibilityLabel="添加音乐来源" class="size-(--mobile-source-button-size) rounded-full items-center justify-center active:opacity-60"
-            hitSlop={(token("mobile-touch-target") - token("mobile-source-button-size")) / 2} onPress={() => p.push({ kind: "setting", page: "plugins", title: "来源与插件" })}><Icon name="radio" small /></Button>}>
-            <SourcePicker sources={sources.available()} current={current()!} onSelect={id => void sources.select(id).catch(e => toast.show({ title: "保存来源失败", description: errorMessage(e), tone: "error" }))} /></If>} />
+    <ScrollBackplate scroll={selectedScroll().y} height={homeContentInset()} />
+    <View class="absolute inset-x-0" style={{ top: safeArea().top, pointerEvents: "box-none" }}>
+      <View class="h-(--mobile-discover-bar-height)" style={{ pointerEvents: "box-none" }}>
+        <View class={`${row} gap-(--mobile-page-inset)`} accessibilityElementsHidden={pinned()} style={{ opacity: expanded, pointerEvents: pinned() ? "none" : "box-none" }}>
+          <SearchField onOpen={openSearch} trailing={sourceControl()} />
           <Button class="size-(--mobile-row-icon) items-center justify-center active:opacity-60" accessibilityLabel="设置"
             hitSlop={(token("mobile-touch-target") - token("mobile-row-icon")) / 2} onPress={() => p.push({ kind: "me" })}>
             {/* The gear SVG includes a transparent inset. Align its stroke with the content edge. */}
             <Icon name="settings" class="size-full scale-105" />
           </Button>
         </View>
-        <GlassTabs titles={titles} selected={tab()} select={tab.set} />
+        <View class={`${row} gap-(--mobile-discover-bar-gap)`} accessibilityElementsHidden={!pinned()} style={{ opacity: compact, pointerEvents: pinned() ? "box-none" : "none" }}>
+          {sourceControl()}
+          <SearchField onOpen={openSearch} />
+        </View>
       </View>
+      <GlassTabs titles={titles} selected={tab()} select={tab.set} />
     </View>
   </View>;
 }
+
+const exitWindow = 2000;
 
 /** The four home tabs retain their lists beneath one shared navigation stack and transport. */
 export function MobileShell() {
@@ -106,6 +121,18 @@ export function MobileShell() {
   };
   const bottom = () => safeArea().bottom + token("mobile-page-inset") + (mini() ? token("mobile-mini-height") + token("mobile-mini-gap") : 0);
   const back = () => stack.pop(), push = (route: MobileRoute) => stack.push(route);
+  if (platform.os === "android") {
+    // At the root a stray back press would leave a playing app, so it only exits when repeated within the hint's lifetime.
+    let lastPress = 0;
+    BackHandler.on("press", () => {
+      if (stack.routes().length > 1) return false;
+      const now = Date.now();
+      if (now - lastPress < exitWindow) BackHandler.exitApp();
+      else toast.show({ id: "mobile-exit-hint", title: "再按一次退出", timeout: exitWindow });
+      lastPress = now;
+      return true;
+    });
+  }
   const context: SettingsContext = {
     get core() { return plugins.core()!; }, settings, plugins, appearance, backup, webUrl, get bottom() { return bottom(); },
     back, open: (page, title, id, source, method) => push({ kind: "setting", page, title, id, source, method }),

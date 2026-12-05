@@ -34,5 +34,8 @@
     "openUrl": true,
     "windows": { "overlay": true },
     "application": true
+  },
+  "dependencies": {
+    "nsh-extra": { "version": "^0.8.1", "features": ["share"] }
   }
 }

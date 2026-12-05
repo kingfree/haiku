@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.97"
 name = "nsh-core"
-version = "0.7.2"
+version = "0.8.1"
 build = false
 autolib = false
 autobins = false
@@ -61,10 +61,9 @@ path = "src/lib.rs"
 name = "attachment_compat"
 path = "tests/attachment_compat.rs"
 
-[dependencies.chrono]
-version = "0.4.45"
-features = ["std"]
-default-features = false
+[[test]]
+name = "scroll_compat"
+path = "tests/scroll_compat.rs"
 
 [dependencies.flate2]
 version = "1"
@@ -93,7 +92,7 @@ optional = true
 default-features = false
 
 [dependencies.nsh-macros]
-version = "0.7.2"
+version = "0.8.1"
 
 [dependencies.ordered-float]
 version = "5"
@@ -127,11 +126,16 @@ features = ["derive"]
 version = "1"
 
 [dependencies.sha2]
-version = "0.10"
+version = "0.11"
 
 [dependencies.simplecss]
 version = "0.2"
 optional = true
+
+[dependencies.skrifa]
+version = "0.44"
+features = ["std"]
+default-features = false
 
 [dependencies.slab]
 version = "0.4"
@@ -155,9 +159,6 @@ features = [
 ]
 default-features = false
 
-[dependencies.ttf-parser]
-version = "0.25"
-
 [dependencies.unicode-linebreak]
 version = "0.1.5"
 
@@ -170,7 +171,7 @@ default-features = false
 version = "2.5"
 
 [dependencies.wuff]
-version = "0.2.9"
+version = "0.2.10"
 
 [dev-dependencies.futures-util]
 version = "0.3"
@@ -210,7 +211,7 @@ optional = true
 version = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.nsh-updater]
-version = "0.7.2"
+version = "0.8.1"
 optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.rustls]

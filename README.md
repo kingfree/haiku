@@ -59,7 +59,7 @@
 
 - macOS 14+
 - [Rust 工具链](https://rustup.rs/)（支持 Rust 2024 edition）
-- [NSH CLI](https://github.com/longbridge/nsh)（0.7.2）
+- [NSH CLI](https://github.com/longbridge/nsh)（0.8.1）
 
 ### Android arm64 模拟器（macOS）
 

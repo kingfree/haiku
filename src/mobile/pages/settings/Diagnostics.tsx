@@ -1,4 +1,5 @@
-import { Clipboard, computed, List, Share, signal, Text, token, View, type AnimatedValue } from "nsh";
+import { Clipboard, computed, List, signal, Text, token, View, type AnimatedValue } from "nsh";
+import { Share } from "nsh-extra";
 import { Button as Pressable } from "nsh/base";
 import { entryKey, logViewer, PAGE } from "../../../state/diagnostics";
 import { GlassTabs } from "../../ui/GlassTabs";

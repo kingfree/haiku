@@ -37,6 +37,13 @@
 //!   node's box, and the node sits at its origin
 //!   ([`LayoutPartialTree::set_unrounded_layout`]): its native view stays
 //!   the holder's child, with the frame it would have as the parent's.
+//! - **layouts cached by what they read of the parent's size.** Taffy keys
+//!   a node's layout by its parent's size, which the node reads only for
+//!   percentages of its own size and, across, of its padding, border and
+//!   margins ([`reads_parent`]). Each row of a column whose height changed
+//!   (a row above it grew, a text a scroll view makes measured for real)
+//!   missed its cache, and all of them were laid out again; keyed without
+//!   the sides of its parent it does not read, a row keeps its layout.
 
 use std::rc::Rc;
 
@@ -59,6 +66,10 @@ struct LayoutNode<C> {
     /// a page's views are laid out with one of a few styles, and a style is
     /// large.
     style: Rc<Style>,
+    /// Whether its style reads its parent's width and height
+    /// ([`reads_parent`]): its cached layouts are keyed by those it reads
+    /// only.
+    reads_parent: Size<bool>,
     /// What the core knows of it that its style does not say: in a
     /// terminal a control has no border and some nodes are left out
     /// ([`LayoutTree::set_role`]).
@@ -66,6 +77,10 @@ struct LayoutNode<C> {
     /// In a terminal, the border and padding its last full layout gave it
     /// ([`terminal_layout::Insets`]).
     insets: terminal_layout::Insets,
+    /// In a terminal, whether its last full layout laid it out as its
+    /// accessibility label (an icon button whose icon is left out), and
+    /// how.
+    labelled: terminal_layout::Labelled,
     parent: Option<NodeId>,
     /// The list a cell is a row of: a cell is laid out apart, a root
     /// ([`LayoutTree::set_host`]).
@@ -108,9 +123,11 @@ const MEASURED: usize = 8;
 impl<C> LayoutNode<C> {
     fn new(style: Rc<Style>, context: Option<C>) -> Self {
         LayoutNode {
+            reads_parent: reads_parent(&style),
             style,
             role: Role::default(),
             insets: terminal_layout::Insets::default(),
+            labelled: terminal_layout::Labelled::No,
             parent: None,
             host: None,
             children: Vec::new(),
@@ -150,6 +167,13 @@ pub(crate) struct LayoutTree<C> {
     /// The styles set last, newest last: what a node styled like one of
     /// them shares ([`LayoutTree::share`]).
     shared: Vec<Rc<Style>>,
+    /// The style of an unstyled view (`crate::style::unstyled_layout()`),
+    /// shared directly on node creation and by text-only nodes.
+    default_style: Rc<Style>,
+    /// How many layouts were computed rather than taken from a cache: what
+    /// tests count.
+    #[cfg(test)]
+    pub(super) computed: usize,
 }
 
 /// How many recent styles [`LayoutTree::share`] looks among.
@@ -167,12 +191,18 @@ impl<C> LayoutTree<C> {
             grid: None,
             plain: Style::DEFAULT,
             shared: Vec::with_capacity(SHARED),
+            default_style: Rc::new(crate::style::unstyled_layout()),
+            #[cfg(test)]
+            computed: 0,
         }
     }
 
     /// `style`, shared with the nodes styled alike among the last styles
     /// set: rows of a list, cells of a table and runs of text repeat a few.
-    fn share(&mut self, style: Style) -> Rc<Style> {
+    pub(crate) fn share(&mut self, style: Style) -> Rc<Style> {
+        if *self.default_style == style {
+            return self.default_style.clone();
+        }
         if let Some(i) = self.shared.iter().rposition(|s| **s == style) {
             let s = self.shared.remove(i);
             self.shared.push(s.clone());
@@ -196,6 +226,12 @@ impl<C> LayoutTree<C> {
         id
     }
 
+    /// A new detached node using [`Self::default_style`] without scanning [`Self::shared`].
+    pub(crate) fn new_default_leaf(&mut self, context: Option<C>) -> NodeId {
+        let node = LayoutNode::new(self.default_style.clone(), context);
+        NodeId::from(self.nodes.insert(node))
+    }
+
     /// A new detached node.
     pub(crate) fn new_leaf(&mut self, style: Style) -> NodeId {
         self.insert(style, None, &[])
@@ -214,6 +250,17 @@ impl<C> LayoutTree<C> {
     /// The Cell grid of a terminal surface, if it is one.
     pub(crate) fn grid(&self) -> Option<Grid> {
         self.grid
+    }
+
+    /// Whether `node`'s last layout in a terminal laid it out as its
+    /// accessibility label in place of its content (an icon button whose
+    /// icon is left out), and how; `No` off a terminal.
+    pub(crate) fn labelled(&self, node: NodeId) -> terminal_layout::Labelled {
+        if self.grid.is_some() {
+            self.nodes[key(node)].labelled
+        } else {
+            terminal_layout::Labelled::No
+        }
     }
 
     /// Lays out in a terminal's Cells from now on ([`terminal_layout`]),
@@ -387,17 +434,33 @@ impl<C> LayoutTree<C> {
             return false;
         }
         let style = self.share(style);
+        self.apply_shared_style(node, style);
+        true
+    }
+
+    /// Replaces `node`'s style with an already-shared `Rc<Style>`, fast-pathing
+    /// pointer equality and skipping `Self::shared` scans.
+    pub(crate) fn set_style_shared(&mut self, node: NodeId, style: Rc<Style>) -> bool {
+        let current = &self.nodes[key(node)].style;
+        if Rc::ptr_eq(current, &style) || **current == *style {
+            return false;
+        }
+        self.apply_shared_style(node, style);
+        true
+    }
+
+    fn apply_shared_style(&mut self, node: NodeId, style: Rc<Style>) {
         self.mark_stale(node);
         let n = &mut self.nodes[key(node)];
         if n.holder {
             n.unstyled = unstyled(&style);
         }
+        n.reads_parent = reads_parent(&style);
         n.style = style;
         n.clear_cache();
         if let Some(parent) = n.parent {
             self.mark_dirty(parent);
         }
-        true
     }
 
     /// Replaces what measures `node`.
@@ -449,7 +512,13 @@ impl<C> LayoutTree<C> {
 
     /// Detaches `child` from `parent`.
     pub(crate) fn remove_child(&mut self, parent: NodeId, child: NodeId) {
-        self.nodes[key(parent)].children.retain(|&c| c != child);
+        // Once: a child is in its parent once. (`retain` would look at
+        // and move every child after it one by one, for each child moved
+        // in a long list.)
+        let children = &mut self.nodes[key(parent)].children;
+        if let Some(at) = children.iter().position(|&c| c == child) {
+            children.remove(at);
+        }
         self.nodes[key(child)].parent = None;
         self.mark_dirty(parent);
     }
@@ -700,6 +769,7 @@ impl<C> LayoutTree<C> {
         input.sizing_mode = SizingMode::InherentSize;
         // Its own style, cache and recorded answers are put back: what is
         // computed with the other style is kept nowhere.
+        let reads = std::mem::replace(&mut n.reads_parent, reads_parent(&style));
         let own = std::mem::replace(&mut n.style, Rc::new(style));
         let cache = std::mem::replace(&mut n.cache, Cache::new());
         let measured = n.measured.take();
@@ -710,6 +780,7 @@ impl<C> LayoutTree<C> {
         };
         let output = view.compute_child_layout(node, input, None);
         let n = &mut self.nodes[key(node)];
+        n.reads_parent = reads;
         n.style = own;
         n.cache = cache;
         n.measured = measured;
@@ -810,7 +881,61 @@ where
             inputs.known_dimensions_are_definite.width = true;
         }
     }
+    // A column whose width comes from its content measures its items'
+    // heights in the space it was offered. When an item that cannot narrow
+    // (a wide table, a scroll of code) makes it wider than that space, its
+    // other items are laid out at the wider width, where text wraps to fewer
+    // lines, but the column kept the heights measured in the narrower space
+    // and leaves a gap below them (#4182). As in CSS, the items are laid out
+    // again at the column's final width. Its parent asks for that width
+    // too, so the answer comes from the cache.
+    if vertical
+        && inputs.axis != RequestedAxis::Horizontal
+        && inputs.known_dimensions.width.is_none()
+        && let AvailableSpace::Definite(space) = inputs.available_space.width
+    {
+        let width = view
+            .compute_child_layout(
+                node,
+                LayoutInput {
+                    run_mode: RunMode::ComputeSize,
+                    axis: RequestedAxis::Horizontal,
+                    ..inputs
+                },
+                None,
+            )
+            .size
+            .width;
+        if width > space {
+            inputs.known_dimensions.width = Some(width);
+        }
+    }
     compute_flexbox_layout(view, node, inputs)
+}
+
+/// Whether a node styled `style` reads its parent's width and its parent's
+/// height: a percentage (or `calc`) in its size, minimum or maximum size
+/// that way, and for the width in its padding, border or margins, which
+/// resolve against the parent's width. Nothing else in a node's own layout
+/// reads its parent's size: what it holds is laid out in its own, and where
+/// it goes, its own inset included, its parent works out.
+fn reads_parent(style: &Style) -> Size<bool> {
+    use taffy::CompactLength;
+    let reads =
+        |v: CompactLength| !matches!(v.tag(), CompactLength::LENGTH_TAG | CompactLength::AUTO_TAG);
+    let sides =
+        |r: taffy::Rect<CompactLength>| [r.left, r.right, r.top, r.bottom].into_iter().any(reads);
+    Size {
+        width: reads(style.size.width.into_raw())
+            || reads(style.min_size.width.into_raw())
+            || reads(style.max_size.width.into_raw())
+            || sides(style.padding.map(|v| v.into_raw()))
+            || sides(style.border.map(|v| v.into_raw()))
+            || sides(style.margin.map(|v| v.into_raw())),
+        height: reads(style.size.height.into_raw())
+            || reads(style.min_size.height.into_raw())
+            || reads(style.max_size.height.into_raw()),
+    }
 }
 
 /// Whether `style` is a view's that nothing styles: React Native's
@@ -892,7 +1017,23 @@ where
             self.tree.nodes[key(node)].last = None;
             return compute_hidden_layout(self, node);
         }
-        let output = compute_cached_layout(self, node, inputs, |view, node, inputs| {
+        // Cached by what it reads of its parent's size only (a terminal's
+        // layout reads all of it), laid out with all of it.
+        let mut keyed = inputs;
+        if self.tree.grid.is_none() {
+            let reads = self.node(node).reads_parent;
+            if !reads.width {
+                keyed.parent_size.width = None;
+            }
+            if !reads.height {
+                keyed.parent_size.height = None;
+            }
+        }
+        let output = compute_cached_layout(self, node, keyed, |view, node, _| {
+            #[cfg(test)]
+            {
+                view.tree.computed += 1;
+            }
             if let Some(grid) = view.tree.grid {
                 return if view.tree.displays_none(node) {
                     compute_hidden_layout(view, node)
@@ -974,6 +1115,10 @@ where
 
     fn set_insets(&mut self, node: NodeId, insets: terminal_layout::Insets) {
         self.tree.nodes[key(node)].insets = insets;
+    }
+
+    fn set_labelled(&mut self, node: NodeId, labelled: terminal_layout::Labelled) {
+        self.tree.nodes[key(node)].labelled = labelled;
     }
 
     fn set_framed(&mut self, framed: bool) {

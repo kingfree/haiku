@@ -26,7 +26,7 @@ export function DiscoverEntries(props: {
       <List horizontal scrollbar={false} each={run().entries} keyExtractor={entryKey}
         class="h-(--mobile-hero-height) shrink-0" estimatedItemSize={token("mobile-hero-width")}
         contentClass="px-(--mobile-page-inset) gap-(--mobile-card-gap)">
-        {entry => <View class="relative w-(--mobile-hero-width) h-(--mobile-hero-height) rounded-(--mobile-hero-radius)" style={coverElevation(true)}>
+        {entry => <View class="relative w-(--mobile-hero-width) h-(--mobile-hero-height) rounded-(--mobile-hero-radius)">
           <View class="absolute inset-0 rounded-(--mobile-hero-radius) overflow-hidden">
             <ShelfCover src={entry().cover || props.fallbackCover} class="absolute inset-0" />
             <View class="absolute inset-x-0 top-0 pointer-events-none"
