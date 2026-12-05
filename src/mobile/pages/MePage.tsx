@@ -44,7 +44,7 @@ export function MePage(p: SettingsContext & { homeScroll?: HomeScroll }) {
   });
   const openSync = () => p.open("sync", "同步与备份");
   const packages = () => sourcePackages(p.plugins.value());
-  return <View class="flex-1 bg-background"><GroupScroll scroll={scroll()} onScroll={p.homeScroll?.onScroll}
+  return <View class="flex-1 bg-background"><GroupScroll scroll={scroll()} scrollRef={p.homeScroll?.bindScroll} onScroll={p.homeScroll?.onScroll}
     scrollEventThrottle={p.homeScroll ? homeScrollThrottle : undefined}
     top={p.homeScroll ? homeContentInset() + 8 : navBarHeight() + token("mobile-settings-head")} bottom={p.bottom}>
     <Button class="mx-1.5 flex-row items-center gap-3.5 active:opacity-60" accessibilityLabel={name() + "，" + status()} onPress={openSync}>

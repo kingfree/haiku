@@ -54,7 +54,7 @@ export function DiscoverPage(props: {
       <View class="absolute inset-x-0 top-0 pointer-events-none"
         style={{ height: homeContentInset() + 260, opacity: auraOpacity(), backgroundImage: heroSky()! }} />
     </If>
-    <List scrollValue={props.scroll.y} onScroll={props.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} ref={node => { list = node; }} class="flex-1" each={sections.rows()} keyExtractor={row => row.id}
+    <List scrollValue={props.scroll.y} onScroll={props.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} ref={node => { list = node; props.scroll.bindList(node); }} class="flex-1" each={sections.rows()} keyExtractor={row => row.id}
       onLayout={e => width.set(e.bounds.size.width)} estimatedItemSize={width() ? editorialRowHeight(width()) : token("mobile-feed-estimate")}
       contentStyle={{ paddingBottom: props.bottomInset }}
       refreshIndicator={refreshIndicator} pullValue={refresh.pull} refreshing={refresh.refreshing()} onRefresh={refresh.onRefresh()}

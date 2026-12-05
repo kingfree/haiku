@@ -146,6 +146,7 @@ export function LiquidTabBar(p: {
   items: readonly LiquidTabItem[];
   selected: number;
   select: (index: number) => void;
+  onDoubleTapActive?: () => void;
   onSearch: () => void;
   /** 0 = fully visible, 1 = smoothly tucked away below the bottom edge. */
   collapse: AnimatedNode;
@@ -164,6 +165,8 @@ export function LiquidTabBar(p: {
   let lastPosition = Math.max(0, p.selected);
   let lastHovered = Math.max(0, p.selected);
   let syncedSelected = Math.max(0, p.selected);
+  let lastActiveTapIndex = -1;
+  let lastActiveTapAt = 0;
   let shaderGen = 0;
 
   const maxIndex = () => Math.max(1, p.items.length - 1);
@@ -281,6 +284,7 @@ export function LiquidTabBar(p: {
       if (!dragging) {
         if (Math.abs(g.dx) < DRAG_THRESHOLD) return;
         dragging = true;
+        lastActiveTapAt = 0;
         engageShader();
         Haptics.impact("light");
         if (reduceMotion()) dragLift.set(1);
@@ -305,10 +309,21 @@ export function LiquidTabBar(p: {
         if (Math.hypot(g.dx, g.dy) >= 16) return;
         const tapped = clamp(Math.floor(localX(e.pageX) / tw), 0, p.items.length - 1);
         if (tapped !== p.selected) {
+          lastActiveTapAt = 0;
           syncedSelected = tapped;
           Haptics.selection();
           animateTo(tapped, true);
           p.select(tapped);
+        } else {
+          const now = Date.now();
+          if (lastActiveTapIndex === tapped && now - lastActiveTapAt <= 380) {
+            lastActiveTapAt = 0;
+            Haptics.impact("light");
+            p.onDoubleTapActive?.();
+          } else {
+            lastActiveTapIndex = tapped;
+            lastActiveTapAt = now;
+          }
         }
         return;
       }

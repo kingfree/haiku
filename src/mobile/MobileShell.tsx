@@ -35,18 +35,24 @@ const AwakeView = nativeComponent("haiku.AwakeView", { props: [] });
 
 function MobileTransport(props: {
   core: Core; queueOpen: import("nsh").Signal<boolean>; hideBar: boolean; keepAwake: boolean;
-  miniLift: AnimatedNode; expanded: boolean; setExpanded: (value: boolean) => void; setVisible: (value: boolean) => void;
+  miniLift: AnimatedNode; expanded: boolean; setExpanded: (value: boolean) => void;
+  setCovered: (value: boolean) => void; setVisible: (value: boolean) => void;
 }) {
   const player = createMobilePlayback(props.core, props.queueOpen);
   effect(() => {
     const visible = !!player.current();
     props.setVisible(visible);
-    if (!visible) props.setExpanded(false);
+    if (!visible) {
+      props.setCovered(false);
+      props.setExpanded(false);
+    }
   });
   return <>
     <If when={platform.os === "android" && props.keepAwake && player.playing()}><AwakeView class="absolute size-px pointer-events-none" /></If>
     <If when={!props.hideBar && !props.expanded}><MiniPlayer player={player} lift={props.miniLift} onOpen={() => props.setExpanded(true)} /></If>
-    <If when={props.expanded && !!player.current()}><NowPlayingPage player={player} onClose={() => props.setExpanded(false)} /></If>
+    <If when={props.expanded && !!player.current()}>
+      <NowPlayingPage player={player} onClose={() => props.setExpanded(false)} onCoveredChange={props.setCovered} />
+    </If>
     <PlaybackQueue player={player} />
   </>;
 }
@@ -349,6 +355,7 @@ function Home(p: {
     </View>
 
     <LiquidTabBar items={dockItems} selected={tab()} select={switchTab}
+      onDoubleTapActive={() => selectedScroll().scrollToTop()}
       onSearch={() => p.push({ kind: "search" })}
       collapse={p.dockCollapse} collapsed={selectedScroll().collapsed()} />
   </View>;
@@ -361,7 +368,10 @@ export function MobileShell() {
   const appearance = createAppearance(), settings = createSettings(), plugins = createPlugins();
   const stack = createNavStack<MobileRoute>([{ kind: "root" }]);
   const webUrl = signal(""), backup = backupSettings({ get core() { return plugins.core()!; } });
-  const queueOpen = signal(false), mini = signal(false), expanded = signal(false), dockCollapsed = signal(false);
+  const queueOpen = signal(false), mini = signal(false), expanded = signal(false), playerCovered = signal(false), dockCollapsed = signal(false);
+  effect(() => {
+    if (!expanded()) playerCovered.set(false);
+  });
   const statusBar = (): StatusBar => ({ foreground: expanded() ? (hexToOklch(token("mobile-player-header-ink"))[0] > 0.5 ? "light" : "dark") : "auto" });
   const isRoot = () => stack.routes().length === 1;
   const fullPage = () => {
@@ -409,7 +419,9 @@ export function MobileShell() {
     get core() { return plugins.core()!; }, settings, plugins, appearance, backup, webUrl, get bottom() { return subBottom(); },
     back, open: (page, title, id, source, method) => push({ kind: "setting", page, title, id, source, method }),
   };
-  return <View class="flex-1 bg-background"><NavStack state={stack} class="flex-1">{(route, index) => {
+  // Hide the occluded navigation stack while NowPlayingPage covers the screen so hidden Home
+  // backdrop blur listeners stop recording and blurring the window behind the lyrics view.
+  return <View class="flex-1 bg-background"><View class="flex-1" style={{ visibility: playerCovered() ? "hidden" : "visible" }}><NavStack state={stack} class="flex-1">{(route, index) => {
     const active = () => index() === stack.routes().length - 1;
     if (route.kind === "setting") return <SettingsScreen {...subContext} route={route} statusBar={statusBar()} />;
     if (route.kind === "detail") return <PlaceholderPage title={route.title} message="当前来源未提供详情" cover={route.cover} statusBar={statusBar()} bottom={subBottom()} back={back} />;
@@ -431,8 +443,8 @@ export function MobileShell() {
       </If>
       <If when={!!plugins.core.error() || !!settings.core.error()}><Text role="alert" class="p-4 text-destructive">{String(plugins.core.error() || settings.core.error())}</Text></If>
     </NavPage>;
-  }}</NavStack>
-    <If when={!!plugins.core()}><MobileTransport queueOpen={queueOpen} core={plugins.core()!} hideBar={fullPage()} keepAwake={!!settings.value()?.preventScreenSleepOnPlayer} miniLift={miniLift()} expanded={expanded()} setExpanded={expanded.set} setVisible={mini.set} /></If>
+  }}</NavStack></View>
+    <If when={!!plugins.core()}><MobileTransport queueOpen={queueOpen} core={plugins.core()!} hideBar={fullPage()} keepAwake={!!settings.value()?.preventScreenSleepOnPlayer} miniLift={miniLift()} expanded={expanded()} setExpanded={expanded.set} setCovered={playerCovered.set} setVisible={mini.set} /></If>
     <ToastOutlet root mobile bottom={toastBottom()} />
   </View>;
 }

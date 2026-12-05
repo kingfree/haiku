@@ -244,7 +244,7 @@ function SpotlightCard(p: {
 }
 
 function LiquidPosterCard(p: {
-  card: FeedItem; width: number; height: number; playing: boolean; busy: boolean;
+  card: FeedItem; width: number; height: number; playing: boolean; busy: boolean; compact?: boolean;
   open: (item: FeedItem) => void; play: (item: FeedItem) => void;
 }) {
   const subtitle = () => cardSubtitle(p.card);
@@ -253,7 +253,7 @@ function LiquidPosterCard(p: {
 
   return <View class="shrink-0 rounded-[20px]" style={{ width: p.width, height: p.height, ...coverElevation() }}>
     <View class="absolute inset-0 rounded-[20px] overflow-hidden">
-      <ShelfCover src={p.card.item.cover} class="absolute inset-0" />
+      <ShelfCover src={p.card.item.cover} fallback={isArtistCard(p.card) ? "user" : "music"} class="absolute inset-0" />
       <View class="absolute inset-x-0 top-0 pointer-events-none"
         style={{ height: "34%", backgroundImage: "linear-gradient(to bottom, #00000052, #00000000)" }} />
       <View class="absolute inset-x-0 bottom-0 pointer-events-none"
@@ -263,11 +263,16 @@ function LiquidPosterCard(p: {
     </View>
     <Button accessibilityLabel={p.card.kind === "tracks" ? `播放${p.card.item.title}` : p.card.item.title}
       onPress={() => p.open(p.card)}
-      class={`absolute inset-0 items-start justify-between p-3 active:opacity-75 ${focus}`}>
+      class={`absolute inset-0 items-start justify-between ${p.compact ? "p-2.5" : "p-3"} active:opacity-75 ${focus}`}>
       <GlassTag label={cardKindLabel(p.card)} playing={p.playing} compact />
-      <View class="w-full gap-0.5" style={{ paddingRight: playable() ? 38 : 0 }}>
+      <View class="w-full gap-0.5" style={{ paddingRight: playable() ? (p.compact ? 34 : 38) : 0 }}>
         <Text class="font-bold text-cover-foreground"
-          style={{ fontSize: 14, lineHeight: 18.5, numberOfLines: 2, textOverflow: "ellipsis" }}>
+          style={{
+            fontSize: p.compact ? 13.5 : 14.5,
+            lineHeight: p.compact ? 17.5 : 19,
+            numberOfLines: 2,
+            textOverflow: "ellipsis",
+          }}>
           {p.card.item.title}
         </Text>
         <If when={!!subtitle()}>
@@ -281,74 +286,19 @@ function LiquidPosterCard(p: {
     <If when={playable()}>
       <Button accessibilityLabel={`播放${p.card.item.title}`} disabled={p.busy} onPress={onPlay}
         hitSlop={6}
-        class={`absolute right-3 bottom-3 size-[34px] rounded-full items-center justify-center active:opacity-65 disabled:opacity-40 ${focus}`}
+        class={`absolute ${p.compact ? "right-2.5 bottom-2.5 size-[30px]" : "right-3 bottom-3 size-[34px]"} rounded-full items-center justify-center active:opacity-65 disabled:opacity-40 ${focus}`}
         style={{
           backgroundColor: "#14121275",
           borderWidth: 1 / pixelRatio(),
           borderColor: "#ffffff66",
         }}>
-        <Icon name={p.playing ? "nowPlaying" : "play"} color="cover-foreground" class="size-4" />
+        <Icon name={p.playing ? "nowPlaying" : "play"} color="cover-foreground" class={p.compact ? "size-3.5" : "size-4"} />
       </Button>
     </If>
   </View>;
 }
 
-function GalleryCard(p: {
-  card: FeedItem; width: number; height: number; playing: boolean; busy: boolean;
-  open: (item: FeedItem) => void; play: (item: FeedItem) => void;
-}) {
-  const subtitle = () => cardSubtitle(p.card) || cardKindLabel(p.card);
-  const artist = () => isArtistCard(p.card);
-  const playable = () => isCardPlayable(p.card);
-  const onPlay = () => { Haptics.impact("light"); p.play(p.card); };
-
-  return <View class="shrink-0 rounded-[20px] bg-mobile-group-surface p-2"
-    style={{
-      width: p.width,
-      height: p.height,
-      borderWidth: 1 / pixelRatio(),
-      borderColor: token("border"),
-    }}>
-    <Button accessibilityLabel={p.card.kind === "tracks" ? `播放${p.card.item.title}` : p.card.item.title}
-      onPress={() => p.open(p.card)}
-      class={`flex-1 items-stretch active:opacity-70 ${focus}`}>
-      <View class={`w-full aspect-square overflow-hidden ${artist() ? "rounded-full" : "rounded-[14px]"}`}
-        style={{ borderWidth: 1 / pixelRatio(), borderColor: token("border") }}>
-        <ShelfCover src={p.card.item.cover} class={`absolute inset-0 ${artist() ? "rounded-full" : "rounded-[14px]"}`} />
-        <If when={p.playing}>
-          <View class="absolute left-2 top-2 h-5 px-1.5 rounded-full bg-primary flex-row items-center gap-1 pointer-events-none">
-            <Icon name="nowPlaying" class="size-2.5" color="primary-foreground" />
-          </View>
-        </If>
-      </View>
-      <View class="flex-1 justify-between pt-2 px-0.5">
-        <Text class="font-semibold text-foreground"
-          style={{ fontSize: 13, lineHeight: 17, numberOfLines: 2, textOverflow: "ellipsis" }}>
-          {p.card.item.title}
-        </Text>
-        <Text class="text-muted-foreground"
-          style={{ fontSize: 11, lineHeight: 14, numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {subtitle()}
-        </Text>
-      </View>
-    </Button>
-    <If when={playable() && !artist()}>
-      <Button accessibilityLabel={`播放${p.card.item.title}`} disabled={p.busy} onPress={onPlay}
-        hitSlop={8}
-        class={`absolute right-3.5 size-7 rounded-full items-center justify-center active:opacity-65 disabled:opacity-40 ${focus}`}
-        style={{
-          top: Math.max(8, p.width - 42),
-          backgroundColor: "#1412127a",
-          borderWidth: 1 / pixelRatio(),
-          borderColor: "#ffffff45",
-        }}>
-        <Icon name={p.playing ? "nowPlaying" : "play"} color="cover-foreground" class="size-3.5" />
-      </Button>
-    </If>
-  </View>;
-}
-
-/** Renders one editorial waterfall row: a spotlight feature poster or a mirrored asymmetric pair. */
+/** Renders one editorial waterfall row: a spotlight feature poster or a mirrored 56:44 full-bleed poster pair. */
 export function EditorialFeedRow(p: {
   items: FeedItem[];
   layout: EditorialFeedLayout;
@@ -366,14 +316,14 @@ export function EditorialFeedRow(p: {
   return <If when={single()} else={
     <View class="px-(--mobile-page-inset) flex-row items-stretch" style={{ gap: FEED_GAP }}>
       <If when={posterLeft()} else={<>
-        <GalleryCard card={p.items[0]} width={metrics().galleryW} height={metrics().pairH}
+        <LiquidPosterCard compact card={p.items[0]} width={metrics().galleryW} height={metrics().pairH}
           playing={isCardPlaying(p.items[0], p.playingKey)} busy={p.busy} open={p.open} play={p.play} />
         <LiquidPosterCard card={p.items[1]} width={metrics().posterW} height={metrics().pairH}
           playing={isCardPlaying(p.items[1], p.playingKey)} busy={p.busy} open={p.open} play={p.play} />
       </>}>
         <LiquidPosterCard card={p.items[0]} width={metrics().posterW} height={metrics().pairH}
           playing={isCardPlaying(p.items[0], p.playingKey)} busy={p.busy} open={p.open} play={p.play} />
-        <GalleryCard card={p.items[1]} width={metrics().galleryW} height={metrics().pairH}
+        <LiquidPosterCard compact card={p.items[1]} width={metrics().galleryW} height={metrics().pairH}
           playing={isCardPlaying(p.items[1], p.playingKey)} busy={p.busy} open={p.open} play={p.play} />
       </If>
     </View>

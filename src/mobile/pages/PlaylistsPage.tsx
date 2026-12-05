@@ -43,7 +43,7 @@ export function PlaylistsPage(p: {
     } catch (e) { toast.show({ title: "播放失败", description: errorMessage(e), tone: "error" }); }
     finally { busy.set(false); }
   }
-  return <View class="flex-1"><List scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" ref={r => { list = r; }} each={items()} keyExtractor={i => i.key}
+  return <View class="flex-1"><List scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" ref={r => { list = r; p.scroll.bindList(r); }} each={items()} keyExtractor={i => i.key}
     estimatedItemSize={token("mobile-playlist-row-height")} contentStyle={{ paddingBottom: p.bottomInset }}
     refreshIndicator={refreshKey() ? refreshIndicator : undefined} refreshing={refresh.refreshing()} pullValue={refresh.pull} onRefresh={refresh.onRefresh()}
     header={<View style={{ paddingTop: homeContentInset() }}>

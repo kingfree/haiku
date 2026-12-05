@@ -1,4 +1,4 @@
-import { createAnimatedValue, safeArea, signal, type ScrollEvent } from "nsh";
+import { createAnimatedValue, reduceMotion, safeArea, signal, type ListRef, type ScrollEvent, type ScrollRef } from "nsh";
 
 /**
  * Each retained home list drives its own top backplate, refresh indicator, and bottom dock
@@ -8,6 +8,7 @@ export function createHomeScroll() {
   const y = createAnimatedValue(0), collapsed = signal(false);
   let anchorY = 0;
   let lastY = 0;
+  let toTop: ((animated: boolean) => void) | undefined;
   function onScroll(e: ScrollEvent) {
     const cur = Math.max(0, e.offset.y);
     if (cur < 44) {
@@ -28,7 +29,19 @@ export function createHomeScroll() {
     collapsed.set(false);
     anchorY = lastY;
   }
-  return { y, collapsed, onScroll, reset };
+  function bindList(node: ListRef | undefined) {
+    toTop = node ? animated => node.scrollToOffset({ offset: 0, animated }) : undefined;
+  }
+  function bindScroll(node: ScrollRef | undefined) {
+    toTop = node ? animated => node.scrollTo({ y: 0, animated }) : undefined;
+  }
+  function scrollToTop() {
+    collapsed.set(false);
+    anchorY = 0;
+    lastY = 0;
+    toTop?.(!reduceMotion());
+  }
+  return { y, collapsed, onScroll, reset, bindList, bindScroll, scrollToTop };
 }
 
 /** Coarse scroll reporting keeps JS overhead negligible while staying responsive to flicks. */
