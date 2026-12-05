@@ -1,4 +1,4 @@
-import { createMotion, List, Text, token, View } from "nsh";
+import { createMotion, List, Text, token, View, type AnimatedNode } from "nsh";
 import { Button } from "nsh/base";
 import { ListMessage, Sheet } from "./kit";
 import { ProgressRing } from "haiku/native";
@@ -21,12 +21,16 @@ export function BufferingIcon(props: { large?: boolean; tint?: string }) {
 }
 
 /** The artwork and text open the full player independently of the three controls. */
-export function MiniPlayer(props: { player: MobilePlayback; onOpen: () => void }) {
+export function MiniPlayer(props: { player: MobilePlayback; lift?: AnimatedNode; onOpen: () => void }) {
   const { current, playing, buffering, core, command, queueOpen } = props.player;
   return <If when={!!current()}>
     <View class="absolute left-(--mobile-page-inset) right-(--mobile-page-inset) h-(--mobile-mini-height) rounded-full flex-row items-center pl-(--mobile-mini-inset-left) pr-(--mobile-mini-inset-right) gap-(--mobile-card-gap)"
-      style={{ ...glassSurface(), bottom: token("mobile-mini-gap"),
-        marginBottom: "env(safe-area-inset-bottom)" }}>
+      style={{
+        ...glassSurface(),
+        bottom: 10,
+        marginBottom: "env(safe-area-inset-bottom)",
+        ...(props.lift ? { transform: [{ translateY: props.lift }] } : undefined),
+      }}>
       <Button accessibilityLabel="打开正在播放" onPress={props.onOpen}
         class={`flex-1 min-w-0 min-h-(--mobile-touch-target) flex-row items-center gap-(--mobile-card-gap) active:opacity-75 ${focus}`}>
       <ShelfCover src={current()?.cover} class="size-(--mobile-mini-cover-size) rounded-full" />

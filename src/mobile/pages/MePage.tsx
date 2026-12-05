@@ -6,6 +6,7 @@ import { syncSettings } from "../../state/syncSettings";
 import { Icon } from "../../ui/Icon";
 import { modes } from "../../ui/theme";
 import { NavBar, navBarHeight, Group, GroupScroll, Row, Tile } from "../ui/kit";
+import { homeContentInset, homeScrollThrottle, type HomeScroll } from "../ui/homeScroll";
 import type { SettingsContext } from "./settings/context";
 
 function timeAgo(minutes: number) {
@@ -16,8 +17,9 @@ function timeAgo(minutes: number) {
 }
 
 /** Account and category summaries follow their respective Core mirrors. */
-export function MePage(p: SettingsContext) {
-  const sync = syncSettings(p), scroll = createAnimatedValue(0);
+export function MePage(p: SettingsContext & { homeScroll?: HomeScroll }) {
+  const sync = syncSettings(p), localScroll = createAnimatedValue(0);
+  const scroll = () => p.homeScroll?.y ?? localScroll;
   const snapshot = () => p.settings.value()!;
   const username = () => sync.value()?.username;
   const name = () => sync.connected() ? username() || "GitHub 账户" : "Haiku";
@@ -42,7 +44,9 @@ export function MePage(p: SettingsContext) {
   });
   const openSync = () => p.open("sync", "同步与备份");
   const packages = () => sourcePackages(p.plugins.value());
-  return <View class="flex-1 bg-background"><GroupScroll scroll={scroll} top={navBarHeight() + token("mobile-settings-head")} bottom={p.bottom}>
+  return <View class="flex-1 bg-background"><GroupScroll scroll={scroll()} onScroll={p.homeScroll?.onScroll}
+    scrollEventThrottle={p.homeScroll ? homeScrollThrottle : undefined}
+    top={p.homeScroll ? homeContentInset() + 8 : navBarHeight() + token("mobile-settings-head")} bottom={p.bottom}>
     <Button class="mx-1.5 flex-row items-center gap-3.5 active:opacity-60" accessibilityLabel={name() + "，" + status()} onPress={openSync}>
       <View class="size-(--mobile-identity-size) items-center justify-center">
         <If when={!!avatar()} else={<Icon name="user" />}><Image src={avatar()!} class={sync.connected() ? "size-full rounded-full" : "size-full"} /></If>
@@ -64,5 +68,5 @@ export function MePage(p: SettingsContext) {
     </Group><Group title="应用">
       <Row first icon="code" title="诊断" onPress={() => p.open("diagnostics", "诊断")} />
       <Row icon="music" title="关于" value="Haiku" onPress={() => p.open("about", "关于")} />
-    </Group></GroupScroll><NavBar title="我的" scroll={scroll} back={p.back} /></View>;
+    </Group></GroupScroll><If when={!p.homeScroll}><NavBar title="我的" scroll={scroll()} back={p.back} /></If></View>;
 }

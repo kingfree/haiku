@@ -1,5 +1,5 @@
 import { homeContentInset, type HomeScroll, homeScrollThrottle } from "../ui/homeScroll";
-import { colorScheme, computed, createAnimatedValue, List, signal, Text, token, View } from "nsh";
+import { colorScheme, computed, createAnimatedValue, List, signal, Text, token, View, type Signal } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import type { Core } from "haiku/native";
 import { mirrorCollections } from "../../state/collections";
@@ -30,14 +30,14 @@ function NameSheet(p: { title: string; open: boolean; value: string; change: (s:
 }
 
 /** Local playlists span all providers and stay available when a source disconnects. */
-export function FavoritesPage(p: { scroll: HomeScroll; core: Core; bottom: number; push: (r: MobileRoute) => void }) {
+export function FavoritesPage(p: { scroll: HomeScroll; core: Core; bottom: number; creating?: Signal<boolean>; push: (route: MobileRoute) => void }) {
   const mirror = mirrorCollections(p.core), service = p.core.collections;
   const items = computed(() => mirror.collections().filter(c => c.kind !== "plugin"));
-  const name = signal(""), creating = signal(false);
+  const name = signal(""), localCreating = signal(false);
+  const creating = () => p.creating ?? localCreating;
   const open = (id: string, title: string) => p.push({ kind: "local", id, title });
   return <View class="flex-1"><List scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" each={items()} keyExtractor={c => c.id}
-    estimatedItemSize={token("mobile-local-row")} contentStyle={{ paddingTop: homeContentInset(),
-      paddingBottom: p.bottom + token("mobile-touch-target") + token("mobile-card-gap") }}>
+    estimatedItemSize={token("mobile-local-row")} contentStyle={{ paddingTop: homeContentInset(), paddingBottom: p.bottom }}>
     {c => {
       const covers = computed(() => { mirror.revision(); return service.artwork(c().id, true); });
       const sources = computed(() => { mirror.revision(); return service.sources(c().id).length; });
@@ -47,13 +47,8 @@ export function FavoritesPage(p: { scroll: HomeScroll; core: Core; bottom: numbe
         <View class="flex-1 min-w-0 gap-1"><Text class="font-semibold text-foreground">{c().title}</Text>
           <Text class="text-xs text-muted-foreground">{c().trackCount + " 首 · " + sources() + " 个来源"}</Text></View><Icon name="right" small color="muted-foreground" /></Pressable>;
     }}</List>
-    <Pressable accessibilityLabel="新建歌单" style={{ bottom: p.bottom }}
-      class={`absolute right-(--mobile-page-inset) size-(--mobile-touch-target) rounded-full bg-primary items-center justify-center active:opacity-60 ${focus}`}
-      onPress={() => { name.set(""); creating.set(true); }}>
-      <Icon name="plus" color="primary-foreground" />
-    </Pressable>
-    <NameSheet title="新建本地歌单" open={creating()} value={name()} change={name.set} close={() => creating.set(false)} confirm="创建歌单"
-      accept={() => { const title = name().trim(), id = service.create(title); creating.set(false); open(id, title); }} />
+    <NameSheet title="新建本地歌单" open={creating()()} value={name()} change={name.set} close={() => creating().set(false)} confirm="创建歌单"
+      accept={() => { const title = name().trim(), id = service.create(title); name.set(""); creating().set(false); open(id, title); }} />
   </View>;
 }
 

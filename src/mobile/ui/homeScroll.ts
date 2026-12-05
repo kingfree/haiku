@@ -1,21 +1,47 @@
-import { createAnimatedValue, safeArea, signal, token, type ScrollEvent } from "nsh";
+import { createAnimatedValue, safeArea, signal, type ScrollEvent } from "nsh";
 
 /**
- * Each retained list drives its own backplate and refresh indicator on the native graph. Only crossing the
- * pin threshold reaches JS, which switches the header to its compact layout.
+ * Each retained home list drives its own top backplate, refresh indicator, and bottom dock
+ * collapse state. Scrolling down tucks the floating tab bar away; scrolling up brings it back.
  */
 export function createHomeScroll() {
-  const y = createAnimatedValue(0), pinned = signal(false);
-  const onScroll = (e: ScrollEvent) => pinned.set(e.offset.y > token("mobile-discover-bar-fade"));
-  return { y, pinned, onScroll };
+  const y = createAnimatedValue(0), collapsed = signal(false);
+  let anchorY = 0;
+  let lastY = 0;
+  function onScroll(e: ScrollEvent) {
+    const cur = Math.max(0, e.offset.y);
+    if (cur < 44) {
+      collapsed.set(false);
+      anchorY = cur;
+      lastY = cur;
+      return;
+    }
+    const goingDown = cur > lastY;
+    const wasGoingDown = lastY > anchorY;
+    if (goingDown !== wasGoingDown) anchorY = lastY;
+    const travel = cur - anchorY;
+    if (travel > 22 && !collapsed()) collapsed.set(true);
+    else if (travel < -14 && collapsed()) collapsed.set(false);
+    lastY = cur;
+  }
+  function reset() {
+    collapsed.set(false);
+    anchorY = lastY;
+  }
+  return { y, collapsed, onScroll, reset };
 }
 
-/** The layout switch needs only a coarse position, so the list reports a few times per second instead of every frame. */
-export const homeScrollThrottle = 64;
+/** Coarse scroll reporting keeps JS overhead negligible while staying responsive to flicks. */
+export const homeScrollThrottle = 48;
 
-/** The safe area, both pinned header rows and the backplate's room below the tabs sit above the first item as one inset. */
+/** Height of the single-row editorial home header, including the top safe area. */
+export function homeHeaderHeight() {
+  return safeArea().top + 52;
+}
+
+/** Top padding for home lists beneath the single-row glass header. */
 export function homeContentInset() {
-  return safeArea().top + token("mobile-discover-bar-height") + token("mobile-home-tabs") + token("mobile-home-header-bottom");
+  return homeHeaderHeight() + 4;
 }
 
 /** A home tab keeps the same scroll binding while other tabs are visible. */

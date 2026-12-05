@@ -1,4 +1,4 @@
-import { Image, pixelRatio, Scroll, signal, Text, token, View, type AnimatedValue, type JSX } from "nsh";
+import { Image, pixelRatio, Scroll, signal, Text, token, View, type AnimatedValue, type JSX, type ScrollEvent } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import { focus } from "../../../ui/Button";
 import { Icon, type IconName } from "../../../ui/Icon";
@@ -12,8 +12,12 @@ export function settingsContentPadding(bottom: number, top = navBarHeight() + to
 }
 
 /** The common scrolling column clears both the pinned bar and the current bottom transport. */
-export function GroupScroll(p: { bottom: number; top: number; scroll: AnimatedValue; children: JSX.Element }) {
-  return <Scroll class="flex-1 bg-background" scrollValue={p.scroll} keyboardDismissMode="on-drag"
+export function GroupScroll(p: {
+  bottom: number; top: number; scroll: AnimatedValue; onScroll?: (e: ScrollEvent) => void;
+  scrollEventThrottle?: number; children: JSX.Element;
+}) {
+  return <Scroll class="flex-1 bg-background" scrollValue={p.scroll} onScroll={p.onScroll}
+    scrollEventThrottle={p.scrollEventThrottle} keyboardDismissMode="on-drag"
     contentStyle={{ ...settingsContentPadding(p.bottom, p.top), gap: token("mobile-group-gap") }}>{p.children}</Scroll>;
 }
 
