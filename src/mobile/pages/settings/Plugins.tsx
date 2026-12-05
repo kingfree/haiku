@@ -1,6 +1,6 @@
 import { computed, Image, signal, Text, View, WebView, type AnimatedValue } from "nsh";
 import { pickPlugin, sourceLogin } from "../../../state/pluginSettings";
-import { pluginConnectionGroups, type PluginField } from "../../../state/plugins";
+import { pluginConnectionGroups, sourcePackages, type PluginField } from "../../../state/plugins";
 import { ActionMenu, Button, Group, NavBar, Row, Sheet, SettingsList, TextField, SelectRow } from "../../ui/kit";
 import type { PageProps } from "./context";
 
@@ -35,7 +35,7 @@ export function Plugins(p: PageProps & { scroll: AnimatedValue }) {
   }
   const groups = computed(() => pluginConnectionGroups(state.value()));
   return <><SettingsList scroll={p.scroll} bottom={p.bottom} groups={groups()} id={r => r.pkg.id}
-    footer={<View><If when={!state.value().packages.length}><Group><Row first title="还没有插件" /></Group></If>
+    footer={<View><If when={!sourcePackages(state.value()).length}><Group><Row first title="还没有插件" /></Group></If>
       <If when={!!state.error()}><Text class="mt-2 text-destructive">{state.error()}</Text></If></View>}>
     {(row, i) => <Row first={!i()} plugin logo={row().pkg.logo} fallbackIcon="plug" title={row().pkg.name} note={row().note}
       checked={row().pkg.enabled} disabled={state.busy()} toggle={on => void state.run(c => c.plugins.setPackageEnabled(row().pkg.id, on))}

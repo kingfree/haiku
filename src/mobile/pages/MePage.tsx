@@ -1,6 +1,7 @@
 import { cleanup, computed, createAnimatedValue, effect, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import appIcon from "../../../assets/app-icons/vinyl-thumb@2x.png";
+import { sourcePackages } from "../../state/plugins";
 import { syncSettings } from "../../state/syncSettings";
 import { Icon } from "../../ui/Icon";
 import { modes } from "../../ui/theme";
@@ -40,7 +41,7 @@ export function MePage(p: SettingsContext) {
     return `已同步 · ${timeAgo(Math.floor((now() - lastSynced()) / 60_000))}`;
   });
   const openSync = () => p.open("sync", "同步与备份");
-  const packages = () => p.plugins.value().packages;
+  const packages = () => sourcePackages(p.plugins.value());
   return <View class="flex-1 bg-background"><GroupScroll scroll={scroll} top={navBarHeight() + token("mobile-settings-head")} bottom={p.bottom}>
     <Button class="mx-1.5 flex-row items-center gap-3.5 active:opacity-60" accessibilityLabel={name() + "，" + status()} onPress={openSync}>
       <View class="size-(--mobile-identity-size) items-center justify-center">

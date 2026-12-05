@@ -4,7 +4,7 @@
 //! cover's fade boundary, and the backdrop holds each edge's exact colour across that edge's
 //! smootherstep dissolve zone so the cover melts into the page without sharp seams or light bands.
 use base64::Engine;
-use haiku_palette::{CoverRamp, RgbaColor, ease_smooth, ease_top, mix};
+use haiku_palette::{CoverRamp, RgbaColor, ease_bottom, ease_smooth, ease_top, mix};
 use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -30,26 +30,25 @@ pub(crate) struct CoverTextures {
     pub(crate) middle: String,
     /// The cover's bottom edge to the page bottom (zero-slope departure from `cover_bottom`).
     pub(crate) bottom: String,
-    /// The cover's top stop down to the deep end, for a page with no cover to anchor to.
+    /// Full-height atmospheric wash for the lyrics page.
     pub(crate) lyrics: String,
     /// Exact edge stops held behind the cover's top/bottom dissolve zones.
     pub(crate) cover_top: RgbaColor,
     pub(crate) cover_bottom: RgbaColor,
-    /// The deep end the lyrics page settles on.
-    pub(crate) deep: RgbaColor,
 }
 
 impl CoverTextures {
     pub(crate) fn sample(pixels: &RgbaImage, ramp: &CoverRamp) -> Self {
+        let (lyrics_top, lyrics_bottom) = ramp.lyrics_stops();
         Self {
             aspect: pixels.width() as f32 / pixels.height() as f32,
             top: ramp_texture(ramp.top, ramp.cover_top, ease_top),
             middle: ramp_texture(ramp.cover_top, ramp.cover_bottom, ease_smooth),
-            bottom: ramp_texture(ramp.cover_bottom, ramp.bottom, ease_smooth),
-            lyrics: ramp_texture(ramp.cover_top, ramp.bottom, ease_smooth),
+            bottom: ramp_texture(ramp.cover_bottom, ramp.bottom, ease_bottom),
+            // Pure perceptual OKLab linear progression gives the softest full-screen lyrics wash.
+            lyrics: ramp_texture(lyrics_top, lyrics_bottom, |t| t),
             cover_top: ramp.cover_top,
             cover_bottom: ramp.cover_bottom,
-            deep: ramp.bottom,
         }
     }
 }
@@ -200,30 +199,12 @@ pub fn NowPlayingBackdrop(props: NowPlayingBackdropProps) -> impl IntoElement {
                         .object_fit(ResizeMode::Stretch)
                 };
                 if props.lyrics.get() {
-                    // Without a cover to fuse with, the whole ramp would only read as a wash, so
-                    // the page dives to the deep end across the space the cover would have taken
-                    // and the lyrics sit on the deep end alone. Above the dive it is the cover
-                    // page's own top segment, so the header both pages share sees one surface.
-                    let deep = move || {
-                        textures.with(|t| t.as_ref().map_or(RgbaColor::new(0, 0, 0, 255), |t| t.deep))
-                    };
+                    // One cohesive full-height atmospheric gradient rooted in the cover's deep
+                    // palette so header, song info, lyrics and controls share one calm surface.
                     view()
                         .absolute()
                         .inset_0()
-                        .child(strip(|t| &t.top).top_0().h(move || px(geometry.get().1 + 1.)))
-                        .child(
-                            strip(|t| &t.lyrics)
-                                .top(move || px(geometry.get().1))
-                                .h(move || px(geometry.get().0 + 1.)),
-                        )
-                        .child(
-                            view()
-                                .absolute()
-                                .w_full()
-                                .top(move || px(geometry.get().1 + geometry.get().0))
-                                .bottom_0()
-                                .bg(move || adaptive(deep(), 1.)),
-                        )
+                        .child(strip(|t| &t.lyrics).inset_0())
                 } else {
                     // Hold `cover_top` flat behind the cover's top dissolve zone and `cover_bottom`
                     // flat behind its bottom dissolve zone so opposite edge colours never bleed

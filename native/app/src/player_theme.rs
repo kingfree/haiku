@@ -22,13 +22,13 @@ fn adaptive(c: RgbaColor) -> AdaptiveColor {
     }))
 }
 
-// Where the chrome sits along the ramp, as a segment and a fraction of it. The player is a fixed
-// stack — header, cover, song information, transport — so these hold at every page size, and each
-// ink only has to clear the surface under its own element. The ramp runs from a pale top to a deep
-// bottom, so one ink cannot serve the whole page.
+// Where the chrome sits along the ramp, as a segment and a fraction of it. The top header (and
+// lyrics page title) read over the upper segment; song info, seek bar and transport form one
+// lower control block and share one ink polarity so title, rail and buttons never clash.
 const HEADER: (usize, f64) = (0, 0.53);
-const BODY: (usize, f64) = (2, 0.15);
-const TRANSPORT: (usize, f64) = (2, 0.48);
+const LOWER_TOP: (usize, f64) = (2, 0.35);
+const LOWER_MID: (usize, f64) = (2, 0.58);
+const TRANSPORT: (usize, f64) = (2, 0.82);
 pub(crate) fn apply_into(tokens: &mut nsh_core::element::Tokens, cover: Option<&PlayerPalette>) {
     let fallback;
     let (theme, ramp) = match cover {
@@ -42,33 +42,35 @@ pub(crate) fn apply_into(tokens: &mut nsh_core::element::Tokens, cover: Option<&
         }
     };
     let surface = |(segment, at): (usize, f64)| ramp.at(segment, at);
-    let [header, body, transport] = [surface(HEADER), surface(BODY), surface(TRANSPORT)];
-    // The lyrics page settles on the ramp's deep end, so its ink only has to clear that.
-    let lyrics = [ramp.bottom];
+    let header = surface(HEADER);
+    let header_surfaces = [header, ramp.cover_top];
+    let transport = surface(TRANSPORT);
+    let lower_surfaces = [surface(LOWER_TOP), surface(LOWER_MID), transport];
+    // The lyrics page uses one full-height wash across `lyrics_stops()`.
+    let (lyrics_top, lyrics_bottom) = ramp.lyrics_stops();
+    let lyrics = [lyrics_top, lyrics_bottom];
 
     // The surface under the header and under the transport, for the icons drawn on top of them.
     tokens.set_color("mobile-player-shade-top", adaptive(header));
     tokens.set_color("mobile-player-shade-bottom", adaptive(transport));
-    tokens.set_color("mobile-player-header-ink", adaptive(ink_over(&[header], 1.0, 4.5)));
+    tokens.set_color("mobile-player-header-ink", adaptive(ink_over(&header_surfaces, 1.0, 4.5)));
     tokens.set_color(
         "mobile-player-header-inactive",
-        adaptive(ink_over(&[header], 0.62, 3.2)),
+        adaptive(ink_over(&header_surfaces, 0.64, 3.2)),
     );
-    tokens.set_color("mobile-player-ink", adaptive(ink_over(&[body], 1.0, 4.5)));
-    tokens.set_color("mobile-player-secondary", adaptive(ink_over(&[body], 0.7, 4.6)));
-    tokens.set_color("mobile-player-weak", adaptive(ink_over(&[body], 0.18, 1.0)));
-    tokens.set_color(
-        "mobile-player-transport-ink",
-        adaptive(ink_over(&[transport], 1.0, 4.5)),
-    );
-    tokens.set_color(
-        "mobile-player-transport-secondary",
-        adaptive(ink_over(&[transport], 0.7, 4.6)),
-    );
+    let lower_ink = ink_over(&lower_surfaces, 1.0, 4.5);
+    let lower_secondary = ink_over(&lower_surfaces, 0.72, 4.5);
+    let lower_weak = ink_over(&lower_surfaces, 0.22, 1.0);
+    tokens.set_color("mobile-player-ink", adaptive(lower_ink));
+    tokens.set_color("mobile-player-secondary", adaptive(lower_secondary));
+    tokens.set_color("mobile-player-weak", adaptive(lower_weak));
+    tokens.set_color("mobile-player-transport-ink", adaptive(lower_ink));
+    tokens.set_color("mobile-player-transport-secondary", adaptive(lower_secondary));
+    tokens.set_color("mobile-player-lyric-surface", adaptive(lyrics_bottom));
     tokens.set_color("mobile-player-lyric-ink", adaptive(ink_over(&lyrics, 1.0, 4.5)));
     tokens.set_color(
         "mobile-player-lyric-secondary",
-        adaptive(ink_over(&lyrics, 0.7, 4.6)),
+        adaptive(ink_over(&lyrics, 0.72, 4.5)),
     );
     tokens.set_color(
         "mobile-player-lyric-inactive",

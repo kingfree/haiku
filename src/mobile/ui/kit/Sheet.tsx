@@ -1,4 +1,4 @@
-import { Image, List, safeArea, Scroll, signal, Text, token, View, windowSize, type JSX } from "nsh";
+import { Image, List, safeArea, Scroll, signal, Text, token, View, windowSize, type JSX, type SheetDetent } from "nsh";
 import { Button as Pressable, Sheet as BaseSheet } from "nsh/base";
 import { ToastOutlet } from "../../../ui/Toaster";
 import { Icon } from "../../../ui/Icon";
@@ -7,17 +7,30 @@ import { GlassPopover } from "../GlassPopover";
 import { Button } from "./Controls";
 
 /** The sheet owns the modal surface and handle. A queue can supply its own virtualized scroll area. */
-export function Sheet(p: { open: boolean; title: string; customHeading?: boolean; note?: string; close: () => void; children: JSX.Element; list?: boolean; bleed?: boolean; trailing?: JSX.Element; fixedDetent?: "medium" | "large" }) {
+export function Sheet(p: {
+  open: boolean; title: string; customHeading?: boolean; note?: string; close: () => void; children: JSX.Element;
+  list?: boolean; bleed?: boolean; trailing?: JSX.Element; fixedDetent?: SheetDetent;
+  hideCancel?: boolean; surfaceColor?: string;
+}) {
   const title = () => <Text role="header" class="font-semibold text-foreground" style={{ fontSize: 15, numberOfLines: 1, textOverflow: "ellipsis" }}>{p.title}</Text>;
   // Anchored menus measure layout coordinates. A single detent lays the panel out at its visible height.
-  const handle = "absolute top-2 left-1/2 -ml-[18px] z-10 h-1 w-9 rounded-full bg-border";
-  return <BaseSheet side="bottom" open={p.open} onOpenChange={e => { if (!e.open) p.close(); }} closeOnSwipe detents={p.fixedDetent ? [p.fixedDetent] : ["medium", "large"]}
+  const handle = "absolute top-2.5 left-1/2 -ml-[18px] z-10 h-1 w-9 rounded-full bg-border";
+  return <BaseSheet side="bottom" open={p.open} onOpenChange={e => { if (!e.open) p.close(); }} closeOnSwipe
+    detents={p.fixedDetent ? [p.fixedDetent] : ["medium", "large"]}
     grabber={!p.fixedDetent} grabberClass={handle} grabberAccessibilityLabel="调整面板高度"
-    popupClass="rounded-t-(--mobile-sheet-radius) bg-mobile-group-surface overflow-hidden" backdropClass="bg-mobile-kit-backdrop" accessibilityLabel={p.title}>
+    popupClass="rounded-t-(--mobile-sheet-radius) bg-mobile-group-surface overflow-hidden"
+    popupStyle={p.surfaceColor ? { backgroundColor: p.surfaceColor } : undefined}
+    backdropClass="bg-mobile-kit-backdrop" accessibilityLabel={p.title}>
     <If when={!!p.fixedDetent}><View class={handle} /></If>
-    <If when={p.list} else={<Scroll class="flex-1" keyboardDismissMode="on-drag" contentClass="px-5 pt-4" contentStyle={{ paddingBottom: safeArea().bottom + 16 }}>
-      <If when={!p.customHeading}>{title()}</If><If when={!!p.note}><Text class="mt-2 text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>{p.note}</Text></If>
-      <View class="mt-3 gap-2">{p.children}<Button title="取消" variant="secondary" onPress={p.close} /></View>
+    <If when={p.list} else={<Scroll class="flex-1" keyboardDismissMode="on-drag"
+      contentClass={p.customHeading ? "px-4 pt-6" : "px-5 pt-4"}
+      contentStyle={{ paddingBottom: safeArea().bottom + 16 }}>
+      <If when={!p.customHeading}>{title()}</If>
+      <If when={!!p.note}><Text class="mt-2 text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>{p.note}</Text></If>
+      <View class={p.customHeading ? "" : "mt-3 gap-2"}>
+        {p.children}
+        <If when={!p.hideCancel}><Button title="取消" variant="secondary" onPress={p.close} /></If>
+      </View>
     </Scroll>}><View class={p.bleed ? "flex-1" : "flex-1 px-5"} style={{ paddingBottom: safeArea().bottom + 16 }}>
       <View class={`shrink-0 flex-row items-center justify-between gap-3 ${p.bleed ? "mx-5 h-16" : "h-12"}`}>
         <View class="flex-1 min-w-0">{title()}</View>{p.trailing}

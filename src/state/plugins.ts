@@ -50,7 +50,11 @@ export function isSignedInSource(source: SourceRecord, supportsLogin: boolean) {
 export interface PluginSnapshot {
   packages: PluginDescriptor[]; sources: SourceRecord[]; errors: Record<string, unknown>;
 }
-/** Classifies installed packages by their enabled, usable library connections. */
+/** Packages shown in "来源与插件" (scraper plugins are managed separately under metadata settings). */
+export function sourcePackages(snapshot: PluginSnapshot) {
+  return snapshot.packages.filter(pkg => pkg.kind !== "scraper");
+}
+/** Classifies installed source packages by their enabled, usable library connections. */
 export function pluginConnectionGroups(snapshot: PluginSnapshot) {
   const connections = new Map<string, SourceRecord[]>();
   for (const source of snapshot.sources) {
@@ -61,7 +65,7 @@ export function pluginConnectionGroups(snapshot: PluginSnapshot) {
   const groups = ["已连接", "待连接", "已停用"].map(title => ({
     title, items: [] as { pkg: PluginDescriptor; note: string }[],
   }));
-  for (const pkg of snapshot.packages) {
+  for (const pkg of sourcePackages(snapshot)) {
     const usable = (connections.get(pkg.id) ?? []).filter(s => isSignedInSource(s, !!pkg.authMethods.length)
       || (!pkg.connection && !pkg.authMethods.length && !s.needsLogin));
     const group = !pkg.enabled ? groups[2] : usable.length ? groups[0] : groups[1];

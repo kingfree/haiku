@@ -1,29 +1,49 @@
 import { hexToOklch, oklch } from "../../ui/theme/palette";
 
-/** The cover supplies hue and chroma. Each reading surface and its ink have independent lightness. */
+/** The cover supplies hue and chroma. Every surface, action and ink keeps independent WCAG contrast. */
 export function playlistDetailPalette(accent: string | undefined, dark: boolean) {
   const [, chroma, hue] = accent ? hexToOklch(accent) : [0, 0, 0];
+  const neutral = chroma < 0.02;
   const tone = (lightness: number, maxChroma: number, alpha?: number) =>
-    oklch(lightness, Math.min(chroma, maxChroma), hue, alpha);
+    oklch(lightness, neutral ? 0 : Math.min(chroma, maxChroma), hue, alpha);
+  const bgL = dark ? 0.155 : 0.985;
+  const bgC = dark ? 0.016 : 0.007;
+  const primaryBg = neutral
+    ? oklch(dark ? 0.93 : 0.20, 0, 0)
+    : dark
+      ? oklch(0.80, Math.min(Math.max(chroma * 0.85, 0.08), 0.12), hue)
+      : oklch(0.45, Math.min(Math.max(chroma * 0.95, 0.09), 0.14), hue);
+  const accentInk = neutral
+    ? oklch(dark ? 0.96 : 0.22, 0, 0)
+    : dark
+      ? oklch(0.80, Math.min(Math.max(chroma * 0.95, 0.10), 0.14), hue)
+      : oklch(0.45, Math.min(Math.max(chroma, 0.10), 0.15), hue);
   return {
-    background: dark ? tone(0.215, 0.017) : tone(0.986, 0.003),
-    foreground: dark ? tone(0.963, 0.014) : tone(0.281, 0.037),
-    muted: dark ? tone(0.801, 0.027) : tone(0.467, 0.031),
-    shade: dark ? tone(0.224, 0.03, 0.85) : tone(0.264, 0.032, 0.65),
-    reading: dark ? tone(0.298, 0.034) : tone(0.946, 0.02),
-    chip: dark ? tone(0.428, 0.042) : tone(0.912, 0.031),
-    chipInk: dark ? tone(0.955, 0.025) : tone(0.394, 0.052),
+    background: tone(bgL, bgC),
+    barSurface: tone(bgL, bgC, 0.88),
+    backSurface: dark ? tone(0.22, 0.018, 0.72) : tone(0.99, 0.004, 0.78),
+    foreground: dark ? tone(0.96, 0.010) : tone(0.20, 0.030),
+    muted: dark ? tone(0.72, 0.020) : tone(0.47, 0.025),
+    divider: dark ? tone(0.96, 0.010, 0.09) : tone(0.20, 0.020, 0.07),
+    playingRow: dark ? tone(0.245, 0.042, 0.75) : tone(0.925, 0.034, 0.72),
+    accentInk,
+    backdropOpacity: dark ? 0.56 : 0.36,
+    heroStops: dark
+      ? [tone(bgL, bgC, 0.20), tone(bgL, bgC, 0.34), tone(bgL, bgC, 0.60), tone(bgL, bgC, 0.84), tone(bgL, bgC, 0.96), tone(bgL, bgC)] as const
+      : [tone(bgL, bgC, 0.14), tone(bgL, bgC, 0.28), tone(bgL, bgC, 0.56), tone(bgL, bgC, 0.82), tone(bgL, bgC, 0.96), tone(bgL, bgC)] as const,
+    coverBorder: dark ? "#ffffff22" : "#00000014",
+    coverShadow: dark ? "#00000088" : tone(0.16, 0.045, 0.24),
     primary: {
-      background: dark ? tone(0.847, 0.078) : tone(0.415, 0.066),
-      foreground: dark ? tone(0.295, 0.046) : tone(1, 0),
+      background: primaryBg,
+      foreground: dark ? (neutral ? oklch(0.16, 0, 0) : tone(0.17, 0.025)) : "#ffffff",
     },
     secondary: {
-      background: dark ? tone(0.387, 0.043) : tone(0.97, 0.012),
-      foreground: dark ? tone(0.951, 0.026) : tone(0.383, 0.057),
-      border: dark ? tone(0.682, 0.047) : tone(0.585, 0.051),
+      background: dark ? tone(0.245, 0.024) : tone(0.938, 0.018),
+      foreground: dark ? tone(0.94, 0.014) : tone(0.24, 0.036),
+      border: dark ? tone(0.96, 0.010, 0.10) : tone(0.20, 0.020, 0.07),
     },
   };
 }
 
-/** Colors shared by the playlist header and its recycled track rows. */
+/** Colors shared by the detail hero, sticky navigation bar, and recycled track rows. */
 export type PlaylistDetailPalette = ReturnType<typeof playlistDetailPalette>;

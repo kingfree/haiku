@@ -25,12 +25,13 @@ const button = `min-w-(--mobile-touch-target) min-h-(--mobile-player-header) ite
 /** The cover transport and floating lyrics control use the same playback and buffering state. */
 export function PlayButton(p: { player: MobilePlayback; compact?: boolean }) {
   const { playing, buffering, core, command } = p.player;
+  const glyphTint = () => token(p.compact ? "mobile-player-lyric-surface" : "mobile-player-shade-bottom");
   return <Button class={button} accessibilityLabel={playing() || buffering() ? "暂停" : "播放"} onPress={() => void command(core.player.toggle())}>
-    <View class={`rounded-full bg-mobile-player-transport-ink items-center justify-center ${p.compact ? "size-(--mobile-player-lyric-play-size)" : windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}>
+    <View class={`rounded-full items-center justify-center ${p.compact ? "bg-mobile-player-lyric-ink size-(--mobile-player-lyric-play-size)" : `bg-mobile-player-transport-ink ${windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}`}>
       <If when={buffering()} else={<Image src={playing() ? pause : play}
         class={p.compact ? "size-(--mobile-player-lyric-play-icon)" : "size-(--mobile-player-play-icon)"}
-        style={{ marginLeft: playing() ? 0 : p.compact ? 2 : 3, tintColor: token("mobile-player-shade-bottom") }} />}>
-        <BufferingIcon large />
+        style={{ marginLeft: playing() ? 0 : p.compact ? 2 : 3, tintColor: glyphTint() }} />}>
+        <BufferingIcon large tint={glyphTint()} />
       </If>
     </View>
   </Button>;

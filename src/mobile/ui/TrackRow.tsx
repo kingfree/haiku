@@ -44,6 +44,18 @@ function qualityBadge(raw: string): { label: string; bg: QualityTone[0]; fg: Qua
   return { label: qualityNames[key] ?? raw, bg: tone[0], fg: tone[1] };
 }
 
+/** Compact semantic pill displaying a track's audio quality tier. */
+export function QualityBadge(props: { quality?: string | null }) {
+  const badge = () => props.quality ? qualityBadge(props.quality) : undefined;
+  return <If when={!!badge()}><View class="shrink-0 rounded-full px-(--mobile-track-quality-px) py-(--mobile-track-quality-py)"
+    style={{ backgroundColor: token(badge()!.bg) }}>
+    <Text class="font-semibold"
+      style={{ color: token(badge()!.fg), fontSize: token("mobile-track-quality-size"), numberOfLines: 1 }}>
+      {badge()!.label}
+    </Text>
+  </View></If>;
+}
+
 /** Renders source emphasis, or literal keyword matches from plain-text sources, inside one paragraph. */
 export function resultText(value: string, keyword?: string, highlight?: string) {
   if (!keyword) return value;
@@ -55,10 +67,6 @@ export function resultText(value: string, keyword?: string, highlight?: string) 
 export function TrackRow(props: {
   track: HomeTrack; accent?: Accent; keyword?: string; playing: boolean; disabled?: boolean; trailing?: "play" | "playing"; onPlay: () => void;
 }) {
-  const quality = () => {
-    const raw = props.track.quality?.[0];
-    return raw ? qualityBadge(raw) : undefined;
-  };
   return <View class="h-(--mobile-track-height) flex-row items-center">
     <Button selected={props.playing} disabled={props.disabled} accessibilityLabel={`播放${props.keyword ? stripHighlight(props.track.title) : props.track.title}`} onPress={props.onPlay}
       class={`flex-1 min-w-0 h-full flex-row items-center gap-(--mobile-card-gap) active:opacity-60 ${focus}`}>
@@ -67,13 +75,7 @@ export function TrackRow(props: {
         <Text class={props.playing ? "w-full font-medium text-primary" : "w-full font-medium text-foreground"}
           style={{ color: props.playing ? props.accent?.primary : undefined, fontSize: token("mobile-track-title-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>{resultText(props.track.title, props.keyword)}</Text>
         <View class="flex-row items-center gap-(--mobile-label-gap)">
-          <If when={!!quality()}><View class="shrink-0 rounded-full px-(--mobile-track-quality-px) py-(--mobile-track-quality-py)"
-            style={{ backgroundColor: token(quality()!.bg) }}>
-            <Text class="font-semibold"
-              style={{ color: token(quality()!.fg), fontSize: token("mobile-track-quality-size"), numberOfLines: 1 }}>
-              {quality()!.label}
-            </Text>
-          </View></If>
+          <QualityBadge quality={props.track.quality?.[0]} />
           <Text class="flex-1 min-w-0 text-muted-foreground"
             style={{ fontSize: token("mobile-shelf-caption-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>
             {resultText(artistCredit(props.track.artists), props.keyword)}

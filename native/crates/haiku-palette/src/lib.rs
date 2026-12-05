@@ -329,11 +329,18 @@ pub fn ease_top(t: f64) -> f64 {
     (t * std::f64::consts::FRAC_PI_2).sin()
 }
 
-/// C1 smoothstep curve for lower and middle ramp segments: departs and arrives with zero slope
-/// (`f'(0) = f'(1) = 0`) so no bright/dark ridge forms at the cover's bottom dissolve boundary.
+/// C1 smoothstep curve for middle and lyrics transition segments: zero slope at both ends.
 pub fn ease_smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// C1 curve for the lower ramp segment (`cover_bottom -> bottom`): departs with zero slope at the
+/// cover's bottom dissolve (`f'(0) = 0`) and settles early enough that controls sit on a clean base.
+pub fn ease_bottom(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    let u = t * (2.0 - t);
+    u * u
 }
 
 /// The colour `t` of the way from `from` to `to`, interpolated in OKLab so a long step from pale
@@ -467,9 +474,43 @@ impl CoverRamp {
         let stops = [self.top, self.cover_top, self.cover_bottom, self.bottom];
         let eased = match segment {
             0 => ease_top(t),
+            2 => ease_bottom(t),
             _ => ease_smooth(t),
         };
         mix(stops[segment], stops[segment + 1], eased)
+    }
+
+    /// Soft full-height vertical wash `(top, bottom)` for the lyrics page aligned with the cover's
+    /// overall brightness and main hue, keeping horizontal swipes from the cover page seamless.
+    pub fn lyrics_stops(&self) -> (RgbaColor, RgbaColor) {
+        let (outer_top_l, outer_top_c, outer_top_h) = oklch(self.top);
+        let (ct_l, ct_c, ct_h) = oklch(self.cover_top);
+        let (cb_l, cb_c, cb_h) = oklch(self.cover_bottom);
+        let (bot_l, bot_c, bot_h) = oklch(self.bottom);
+        let cover_lightness = (ct_l + cb_l) * 0.5;
+        if cover_lightness >= 0.55 {
+            // Light/bright cover: match the cover page's airy top and glide gently into a soft,
+            // luminous wash carrying the cover's lower hue so the whole page stays light and calm.
+            let top = self.top;
+            let end_l = (outer_top_l - 0.09).clamp(0.75, 0.84);
+            let end_c = cb_c.max(ct_c * 0.6).min(0.048);
+            let end_h = if cb_c < 0.015 { outer_top_h } else { cb_h };
+            (top, from_oklch(end_l, end_c, end_h))
+        } else {
+            // Dark/moody cover: keep a softly lifted deep top gliding smoothly into `bottom`.
+            let top_l = outer_top_l.clamp(0.28, 0.42);
+            let top_olive = (65.0..=130.0).contains(&outer_top_h);
+            let top_c = outer_top_c
+                .max(ct_c * 0.55)
+                .min(if top_olive { 0.042 } else { 0.060 });
+            let end_l = bot_l.clamp(0.18, 0.28);
+            let end_olive = (65.0..=130.0).contains(&bot_h);
+            let end_c = bot_c.min(if end_olive { 0.036 } else { 0.064 });
+            (
+                from_oklch(top_l, top_c, if ct_c < 0.015 { outer_top_h } else { ct_h }),
+                from_oklch(end_l, end_c, bot_h),
+            )
+        }
     }
 }
 
@@ -556,17 +597,29 @@ pub fn extract_cover_ramp_rgba(width: u32, height: u32, pixels: &[u8]) -> Result
         (base_c * 0.55).min(cap)
     };
 
-    // Deepen bottom smoothly into a grounded surface for controls and lyrics.
-    let outer_bot_l = if bot_l > DEEP_LIGHTNESS {
-        (bot_l - ((bot_l - DEEP_LIGHTNESS) * 0.85).clamp(0.0, 0.42)).max(DEEP_LIGHTNESS)
+    // Keep very light/pastel bottoms airy so controls stay crisp dark-on-light; ground colourful
+    // and darker bottoms cleanly while restraining dark-yellow/olive chroma so it stays rich espresso
+    // rather than muddy brown.
+    let outer_bot_l = if bot_l >= 0.78 {
+        (bot_l - 0.12).clamp(0.70, 0.84)
+    } else if bot_l > DEEP_LIGHTNESS {
+        (bot_l * 0.34).clamp(0.15, 0.27)
     } else {
-        (bot_l - 0.04).max(0.09)
+        (bot_l - 0.04).max(0.10)
     };
     let outer_bot_c = if whole_c < 0.015 && bot_c < 0.015 {
         0.0
     } else {
         let base_c = bot_c.max(whole_c * 0.35);
-        (base_c * 0.75).min(0.068)
+        let olive_band = outer_bot_l < 0.45 && (65.0..=130.0).contains(&outer_bot_h);
+        let cap = if outer_bot_l >= 0.65 {
+            0.036
+        } else if olive_band {
+            0.036
+        } else {
+            0.064
+        };
+        (base_c * 0.72).min(cap)
     };
 
     Ok(CoverRamp {
@@ -588,15 +641,21 @@ pub fn ink_over(surfaces: &[RgbaColor], base_alpha: f64, min_contrast: f64) -> R
     let first = surfaces.first().copied().expect("an ink needs a surface to sit on");
     let hct = Hct::new(Rgb::new(first.r, first.g, first.b));
     let (hue, chroma) = (hct.get_hue(), hct.get_chroma());
-    // A neutral surface keeps a neutral ink rather than inventing a hue for it.
-    let tint = if chroma < 4.0 { 0.0 } else { (chroma * 0.32).clamp(2.0, 14.0) };
-    let worst = |tone: f64| {
+    // Restrained hue tint keeps light ink crisp near-white and dark ink clean charcoal, avoiding
+    // muddy yellow/brown staining on saturated covers.
+    let light_tint = if chroma < 6.0 { 0.0 } else { (chroma * 0.12).min(5.0) };
+    let dark_tint = if chroma < 6.0 { 0.0 } else { (chroma * 0.16).min(7.0) };
+    let worst = |tone: f64, tint: f64| {
         surfaces
             .iter()
             .map(|surface| contrast_ratio(RgbaColor::from_hct(hue, tint, tone, 1.0), *surface))
             .fold(f64::MAX, f64::min)
     };
-    let tone = if worst(95.0) >= worst(14.0) { 95.0 } else { 14.0 };
+    let (tone, tint) = if worst(98.5, light_tint) * 1.25 >= worst(10.0, dark_tint) {
+        (98.5, light_tint)
+    } else {
+        (10.0, dark_tint)
+    };
     surfaces
         .iter()
         .map(|surface| with_min_contrast(hue, tint, tone, base_alpha, min_contrast, *surface))

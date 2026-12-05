@@ -14,10 +14,10 @@ const control = `relative size-(--mobile-mini-control-size) shrink-0 rounded-ful
 const hitInset = () => (token("mobile-touch-target") - token("mobile-mini-control-size")) / 2;
 
 /** Native looping spinner shared by the two transports. */
-export function BufferingIcon(props: { large?: boolean }) {
+export function BufferingIcon(props: { large?: boolean; tint?: string }) {
   const spin = createMotion({ enter: "spin" });
   return <View style={spin.style}><Icon name="sync" class={props.large ? "size-(--mobile-player-play-icon)" : "size-(--mobile-mini-icon-size)"}
-    tint={token(props.large ? "mobile-player-shade-bottom" : "foreground")} /></View>;
+    tint={props.tint ?? token(props.large ? "mobile-player-shade-bottom" : "foreground")} /></View>;
 }
 
 /** The artwork and text open the full player independently of the three controls. */

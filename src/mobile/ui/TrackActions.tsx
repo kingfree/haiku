@@ -1,4 +1,4 @@
-import { computed, List, signal, Text, token, View } from "nsh";
+import { computed, effect, List, pixelRatio, safeArea, signal, Text, token, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import type { Core } from "haiku/native";
 import { artistCredit, type HomeTrack } from "../../state/home";
@@ -10,6 +10,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { Button, Sheet, TextField } from "./kit";
 import type { PlaylistDetailPalette } from "./detailPalette";
 import { ShelfCover } from "./ShelfCover";
+import { QualityBadge } from "./TrackRow";
 
 /** Detail pages own a single menu and destination picker outside their recycled song rows. */
 export function trackActions(core: Core) {
@@ -30,33 +31,50 @@ export function IconAction(p: { title: string; icon: IconName; selected?: boolea
     <Icon name={p.icon} small tint={p.tint} color={p.selected ? "primary" : "muted-foreground"} /></Pressable>;
 }
 
-/** Playlist rows reserve the trailing touch target for the song menu. */
-export function DetailSong(p: { track: HomeTrack; sourceName?: string; palette?: PlaylistDetailPalette; index: number; playing: boolean; actions: Actions; play: () => void }) {
+/** Detail rows show crisp tabular indices, optional covers, quality pills and a single overflow menu. */
+export function DetailSong(p: {
+  track: HomeTrack; sourceName?: string; palette?: PlaylistDetailPalette; showCover?: boolean;
+  index: number; playing: boolean; actions: Actions; play: () => void;
+}) {
   const liked = () => p.actions.liked().has(trackKey(p.track));
   const line = { numberOfLines: 1, textOverflow: "ellipsis" } as const;
-  return <View class={`ml-(--mobile-page-inset) flex-row items-center ${p.palette
-    ? "min-h-(--mobile-playlist-track-height) mr-3"
-    : "h-(--mobile-track-height) mr-(--mobile-page-inset)"}`}>
-    <Pressable accessibilityLabel={"播放" + p.track.title} onPress={p.play}
-      class={`flex-1 self-stretch min-w-0 flex-row items-center active:opacity-60 ${p.palette ? "py-2.5" : ""}`}>
-      <Text class={`shrink-0 text-muted-foreground ${p.palette ? "w-7 text-sm tabular-nums" : "w-6 text-xs font-mono"}`}
-        style={{ color: p.palette?.muted }}>{p.palette ? String(p.index + 1) : String(p.index + 1).padStart(2, "0")}</Text>
-      <If when={!!p.palette}><ShelfCover src={p.track.cover} class="size-(--mobile-playlist-track-cover) rounded-(--mobile-playlist-track-radius)" /></If>
-      <View class={`flex-1 min-w-0 ${p.palette ? "ml-3 mr-1.5 gap-0.5" : "ml-2 gap-0.5"}`}>
-        <Text class={`${p.playing ? "font-semibold text-primary" : "font-medium text-foreground"} ${p.palette ? "text-base" : ""}`}
-          style={{ ...line, numberOfLines: p.palette ? 2 : 1, lineHeight: p.palette ? 21 : undefined,
-            color: p.playing ? p.palette?.primary.background : p.palette?.foreground }}>{p.track.title}</Text>
-        <View class="flex-row items-center gap-1">
-          <If when={!!p.palette && liked()}><Icon name="harmonyosHeartFill" class="size-3" tint={p.palette!.primary.background} /></If>
-          <Text style={{ ...line, color: p.palette?.muted }} class="shrink text-xs text-muted-foreground">{[artistCredit(p.track.artists), p.sourceName].filter(Boolean).join(" · ")}</Text>
-        </View>
-      </View>
-    </Pressable>
-    <If when={!p.palette}>
-      <IconAction title={"将" + p.track.title + "加入队列"} icon="playlist" press={() => void p.actions.append(p.track)} />
-      <IconAction title={(liked() ? "取消喜欢" : "喜欢") + p.track.title} icon={liked() ? "harmonyosHeartFill" : "harmonyosHeart"} selected={liked()} press={() => p.actions.toggle(p.track)} />
+  const dividerInset = () => p.showCover ? 104 : 60;
+  return <View>
+    <If when={p.index > 0 && !p.playing}>
+      <View style={{ marginLeft: dividerInset(), marginRight: token("mobile-page-inset"), height: 1 / pixelRatio(), backgroundColor: p.palette?.divider ?? token("border") }} />
     </If>
-    <IconAction title={p.track.title + "的更多操作"} icon="more" tint={p.palette?.muted} press={() => p.actions.track.set(p.track)} />
+    <View class="mx-3 pl-2 pr-0.5 rounded-xl flex-row items-center min-h-14"
+      style={{ backgroundColor: p.playing ? p.palette?.playingRow ?? token("selection") : undefined }}>
+      <Pressable accessibilityLabel={"播放" + p.track.title} onPress={p.play}
+        class={`flex-1 self-stretch min-w-0 flex-row items-center py-2 active:opacity-60 ${focus}`}>
+        <View class={`${p.showCover ? "w-7" : "w-8"} shrink-0 items-center justify-center`}>
+          <If when={p.playing} else={
+            <Text class="text-xs font-medium tabular-nums text-muted-foreground" style={{ color: p.palette?.muted }}>
+              {p.showCover ? String(p.index + 1) : String(p.index + 1).padStart(2, "0")}
+            </Text>
+          }>
+            <Icon name="nowPlaying" class="size-3.5" color="primary" tint={p.palette?.accentInk} />
+          </If>
+        </View>
+        <If when={!!p.showCover}>
+          <ShelfCover src={p.track.cover} class="ml-1 size-10.5 rounded-lg" />
+        </If>
+        <View class={`flex-1 min-w-0 ${p.showCover ? "ml-3" : "ml-2"} mr-1 gap-1`}>
+          <Text class={p.playing ? "font-semibold text-primary" : "font-medium text-foreground"}
+            style={{ ...line, fontSize: 15, lineHeight: 20, color: p.playing ? p.palette?.accentInk : p.palette?.foreground }}>
+            {p.track.title}
+          </Text>
+          <View class="flex-row items-center gap-1.5">
+            <If when={liked()}><Icon name="harmonyosHeartFill" class="size-3 shrink-0" color="primary" tint={p.palette?.accentInk} /></If>
+            <QualityBadge quality={p.track.quality?.[0]} />
+            <Text style={{ ...line, color: p.palette?.muted }} class="flex-1 min-w-0 text-xs text-muted-foreground">
+              {[artistCredit(p.track.artists), p.sourceName].filter(Boolean).join(" · ")}
+            </Text>
+          </View>
+        </View>
+      </Pressable>
+      <IconAction title={p.track.title + "的更多操作"} icon="more" tint={p.palette?.muted} press={() => p.actions.track.set(p.track)} />
+    </View>
   </View>;
 }
 
@@ -65,9 +83,13 @@ export function TrackMenus(p: { actions: Actions; palette?: PlaylistDetailPalett
   const a = p.actions, core = a.core, collections = mirrorCollections(core);
   const users = computed(() => collections.collections().filter(c => c.kind === "user"));
   const name = signal(""), creating = signal(false);
+  // Keep the last opened track mounted during the sheet's exit slide so content never blanks out mid-close.
+  const shown = signal<HomeTrack | undefined>(undefined);
+  effect(() => { const current = a.track(); if (current) shown.set(current); });
   const close = () => a.track.set(undefined);
   function act(work: (track: HomeTrack) => unknown, title: string) {
-    const track = a.track()!;
+    const track = a.track();
+    if (!track) return;
     close(); void a.run(() => work(track), title);
   }
   function save(id: string) {
@@ -75,43 +97,79 @@ export function TrackMenus(p: { actions: Actions; palette?: PlaylistDetailPalett
     core.collections.add(id, tracks); a.saving.set([]); creating.set(false);
     toast.show({ title: "已存入本地歌单", tone: "success" });
   }
-  const likeTitle = () => a.liked().has(trackKey(a.track()!)) ? "取消喜欢" : "喜欢";
-  const like = () => { a.toggle(a.track()!); close(); };
+  const activeTrack = () => a.track() ?? shown();
+  const liked = () => !!activeTrack() && a.liked().has(trackKey(activeTrack()!));
+  const like = () => { const track = a.track(); if (!track) return; a.toggle(track); close(); };
   const append = () => act(t => core.player.append([t]), "已加入队列");
   const next = () => act(t => core.player.playNext(t), "将于下一首播放");
-  const pickPlaylist = () => { const track = a.track()!; close(); a.saving.set([track]); };
+  const pickPlaylist = () => { const track = a.track(); if (!track) return; close(); a.saving.set([track]); };
   const download = () => act(t => core.downloads.enqueue([t]), "已加入下载队列");
   const openQueue = () => { close(); p.queue(); };
 
-  const heading = () => <View class="flex-row gap-3 items-center">
-    <ShelfCover src={a.track()!.cover} class="size-11 rounded-(--radius-inset)" />
-    <View class="flex-1 min-w-0"><Text class="font-semibold text-foreground" style={{ numberOfLines: 2 }}>{a.track()!.title}</Text>
-      <Text class="text-xs text-muted-foreground">{artistCredit(a.track()!.artists)}</Text></View>
-    <If when={!!p.palette}><IconAction title="关闭歌曲操作" icon="close" press={close} /></If>
-  </View>;
-  return <><Sheet open={!!a.track()} title="歌曲操作" close={close} customHeading={!!p.palette}>
-    <If when={!!a.track()}><View class={p.palette ? "" : "gap-3"}>
-      {heading()}
-      <If when={!!p.palette} else={<>
-        <View class="flex-row justify-between">
-          <Button variant="secondary" title="下一首播放" onPress={next} />
-          <Button variant="secondary" title={likeTitle()} onPress={like} />
-          <Button variant="secondary" title="存入本地歌单" onPress={pickPlaylist} />
+  const sheetBg = () => p.palette?.background ?? token("background");
+  const cardBg = () => p.palette?.secondary.background ?? token("mobile-search-surface");
+  const iconChipBg = () => p.palette?.background ?? token("background");
+  const fg = () => p.palette?.foreground ?? token("foreground");
+  const muted = () => p.palette?.muted ?? token("muted-foreground");
+  const divider = () => p.palette?.divider ?? token("border");
+  const likeInk = () => p.palette?.accentInk ?? token("destructive");
+  const likeBg = () => p.palette?.playingRow ?? (token("destructive").slice(0, 7) + "1a");
+  // Concrete height detent lets the sheet know its exact bounds before frame 0, eliminating layout-jump flicker.
+  const menuDetent = computed(() => ({ height: (p.remove ? 430 : 366) + safeArea().bottom }));
+
+  return <><Sheet open={!!a.track()} title="歌曲操作" close={close} customHeading fixedDetent={menuDetent()} hideCancel surfaceColor={sheetBg()}>
+    <If when={!!activeTrack()}><View>
+      <View class="flex-row items-center gap-3.5 px-1">
+        <View style={{
+          borderRadius: 12,
+          boxShadow: [{ x: 0, y: 4, blur: 12, color: p.palette?.coverShadow ?? token("mobile-cover-shadow") }],
+        }}>
+          <View class="size-[52px] rounded-xl overflow-hidden" style={{ borderWidth: 1 / pixelRatio(), borderColor: p.palette?.coverBorder ?? divider() }}>
+            <ShelfCover src={activeTrack()!.cover} class="size-full" />
+          </View>
         </View>
-        <Button title="加入队列" onPress={append} />
-        <Button title="加入下载队列" onPress={download} />
-        <Button title="查看播放队列" onPress={openQueue} />
-      </>}>
-        <SongCommand title="加入队列" icon="playlist" press={append} />
-        <SongCommand title={likeTitle()} icon={a.liked().has(trackKey(a.track()!)) ? "harmonyosHeartFill" : "harmonyosHeart"} press={like} />
-        <SongCommand title="下一首播放" icon="skipNext" press={next} />
-        <SongCommand title="存入本地歌单" icon="plus" press={pickPlaylist} />
-        <SongCommand title="加入下载队列" icon="download" press={download} />
-        <SongCommand title="查看播放队列" icon="playlist" press={openQueue} />
+        <View class="flex-1 min-w-0 gap-1">
+          <Text class="font-semibold" style={{ color: fg(), fontSize: 15.5, lineHeight: 20, numberOfLines: 2, textOverflow: "ellipsis" }}>
+            {activeTrack()!.title}
+          </Text>
+          <View class="flex-row items-center gap-1.5">
+            <QualityBadge quality={activeTrack()!.quality?.[0]} />
+            <Text class="flex-1 min-w-0 text-xs" style={{ color: muted(), numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {artistCredit(activeTrack()!.artists)}
+            </Text>
+          </View>
+        </View>
+        <Pressable accessibilityLabel="关闭歌曲操作" onPress={close} hitSlop={6}
+          class={`size-8 shrink-0 rounded-full items-center justify-center active:opacity-60 ${focus}`}
+          style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+          <Icon name="close" class="size-3.5" tint={muted()} />
+        </Pressable>
+      </View>
+
+      <View class="mt-4 flex-row gap-2.5">
+        <QuickActionTile title="下一首播放" icon="skipNext" bg={cardBg()} fg={fg()} border={divider()} press={next} />
+        <QuickActionTile title={liked() ? "已喜欢" : "喜欢"} icon={liked() ? "harmonyosHeartFill" : "harmonyosHeart"}
+          selected={liked()} bg={liked() ? likeBg() : cardBg()} fg={liked() ? likeInk() : fg()}
+          border={liked() ? likeInk().slice(0, 7) + "33" : divider()} press={like} />
+        <QuickActionTile title="存入歌单" icon="plus" bg={cardBg()} fg={fg()} border={divider()} press={pickPlaylist} />
+      </View>
+
+      <View class="mt-3 rounded-2xl overflow-hidden" style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+        <SongCommand title="加入播放队列" icon="playlist" fg={fg()} iconBg={iconChipBg()} press={append} />
+        <View style={{ marginLeft: 56, height: 1 / pixelRatio(), backgroundColor: divider() }} />
+        <SongCommand title="加入下载队列" icon="download" fg={fg()} iconBg={iconChipBg()} press={download} />
+        <View style={{ marginLeft: 56, height: 1 / pixelRatio(), backgroundColor: divider() }} />
+        <SongCommand title="查看播放队列" icon="harmonyosDotGrid1x2" fg={fg()} muted={muted()} iconBg={iconChipBg()} chevron press={openQueue} />
+      </View>
+
+      <If when={!!p.remove}>
+        <View class="mt-3 rounded-2xl overflow-hidden" style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+          <SongCommand title="从此歌单移除" icon="trash" fg={token("destructive")} iconBg={token("destructive").slice(0, 7) + "1a"}
+            press={() => act(t => p.remove!(t), "已从歌单移除")} />
+        </View>
       </If>
-      <If when={!!p.remove}><Button title="从此歌单移除" variant="destructiveText" onPress={() => act(t => p.remove!(t), "已从歌单移除")} /></If>
     </View></If></Sheet>
-    <Sheet list open={!!a.saving().length} title="存入本地歌单" close={() => { a.saving.set([]); creating.set(false); }}
+    <Sheet list open={!!a.saving().length} title="存入本地歌单" surfaceColor={sheetBg()} close={() => { a.saving.set([]); creating.set(false); }}
       trailing={<Button title="关闭" onPress={() => { a.saving.set([]); creating.set(false); }} />}>
       <Button title="新建歌单" onPress={() => { name.set(""); creating.set(true); }} />
       <If when={creating()}><TextField title="歌单名称" value={name()} change={name.set} /><Button title="创建并存入" disabled={!name().trim()} onPress={() => save(core.collections.create(name().trim()))} /></If>
@@ -120,10 +178,26 @@ export function TrackMenus(p: { actions: Actions; palette?: PlaylistDetailPalett
     </Sheet></>;
 }
 
-function SongCommand(p: { title: string; icon: IconName; press: () => void }) {
+function QuickActionTile(p: {
+  title: string; icon: IconName; selected?: boolean; bg: string; fg: string; border: string; press: () => void;
+}) {
+  return <Pressable accessibilityLabel={p.title} selected={p.selected} onPress={p.press}
+    class={`flex-1 min-h-[68px] py-3 px-2 rounded-2xl items-center justify-center gap-1.5 active:opacity-65 ${focus}`}
+    style={{ backgroundColor: p.bg, borderWidth: 1 / pixelRatio(), borderColor: p.border }}>
+    <Icon name={p.icon} class="size-5" tint={p.fg} />
+    <Text class="text-xs font-medium" style={{ color: p.fg, numberOfLines: 1 }}>{p.title}</Text>
+  </Pressable>;
+}
+
+function SongCommand(p: {
+  title: string; icon: IconName; fg: string; muted?: string; iconBg: string; chevron?: boolean; press: () => void;
+}) {
   return <Pressable accessibilityLabel={p.title} onPress={p.press}
-    class={`h-12 px-3 flex-row items-center gap-3 active:opacity-60 ${focus}`}>
-    <Icon name={p.icon} class="size-(--mobile-track-play-icon-size)" />
-    <Text class="text-(--mobile-playlist-title-size) text-foreground">{p.title}</Text>
+    class={`min-h-[52px] px-3.5 flex-row items-center gap-3 active:opacity-60 ${focus}`}>
+    <View class="size-8 shrink-0 rounded-[10px] items-center justify-center" style={{ backgroundColor: p.iconBg }}>
+      <Icon name={p.icon} class="size-4" tint={p.fg} />
+    </View>
+    <Text class="flex-1 text-[15px] font-medium" style={{ color: p.fg, numberOfLines: 1, textOverflow: "ellipsis" }}>{p.title}</Text>
+    <If when={!!p.chevron}><Icon name="right" class="size-3.5 opacity-55" tint={p.muted ?? p.fg} /></If>
   </Pressable>;
 }

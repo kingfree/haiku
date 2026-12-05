@@ -154,9 +154,11 @@ fn native(registry: &mut Registry) {
             ui_asset!("icons/refresh-double.svg"),
             ui_asset!("icons/key-command.svg"),
             ui_asset!("icons/code-brackets.svg"),
+            ui_asset!("icons/edit-pencil.svg"),
             ui_asset!("icons/trash.svg"),
             ui_asset!("icons/minus.svg"),
             ui_asset!("icons/square.svg"),
+            ui_asset!("icons/now-playing.svg"),
             ]
         },
     );

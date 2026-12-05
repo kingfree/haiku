@@ -77,17 +77,19 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
       style={{ top: safeArea().top, pointerEvents: "box-none" }}>
       <Button accessibilityLabel="收起正在播放" onPress={close}
         class={`size-(--mobile-player-header) items-center justify-center active:opacity-75 ${focus}`}>
-        <Icon name="down" class="size-(--mobile-player-icon)" tint={token("mobile-player-header-ink")} />
+        <Icon name="down" class="size-(--mobile-player-icon)" tint={token(page() === 1 ? "mobile-player-lyric-ink" : "mobile-player-header-ink")} />
       </Button>
       <View class="flex-row items-center" style={{ pointerEvents: "box-none" }}>
         <Each of={tabs}>{(label, index) => <Button accessibilityLabel={label()} selected={page() === index()}
           onPress={() => select(index())}
           class={`h-(--mobile-player-header) w-(--mobile-player-tab-width) items-center justify-center active:opacity-75 ${focus}`}
           style={{ marginLeft: index() ? token("mobile-player-tab-gap") : 0 }}>
-          <Text class={page() === index() ? "font-semibold text-mobile-player-header-ink" : "text-mobile-player-header-inactive"}
+          <Text class={page() === index()
+            ? (page() === 1 ? "font-semibold text-mobile-player-lyric-ink" : "font-semibold text-mobile-player-header-ink")
+            : (page() === 1 ? "text-mobile-player-lyric-inactive" : "text-mobile-player-header-inactive")}
             style={{ fontSize: token("mobile-player-tab-size"), numberOfLines: 1 }}>{label()}</Text>
         </Button>}</Each>
-        <View class="absolute rounded-full bg-mobile-player-header-ink pointer-events-none w-(--mobile-player-indicator-width) h-(--mobile-player-indicator-height)"
+        <View class={`absolute rounded-full pointer-events-none w-(--mobile-player-indicator-width) h-(--mobile-player-indicator-height) ${page() === 1 ? "bg-mobile-player-lyric-ink" : "bg-mobile-player-header-ink"}`}
           style={{ left: (token("mobile-player-tab-width") - token("mobile-player-indicator-width")) / 2,
             top: (token("mobile-player-header") + token("mobile-player-tab-size")) / 2 + token("mobile-player-indicator-gap"),
             transform: [{ translateX: indicator() }] }} />

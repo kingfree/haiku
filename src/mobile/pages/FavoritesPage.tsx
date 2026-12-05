@@ -1,5 +1,5 @@
 import { homeContentInset, type HomeScroll, homeScrollThrottle } from "../ui/homeScroll";
-import { computed, createAnimatedValue, List, signal, Text, token, View } from "nsh";
+import { colorScheme, computed, createAnimatedValue, List, signal, Text, token, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import type { Core } from "haiku/native";
 import { mirrorCollections } from "../../state/collections";
@@ -11,8 +11,9 @@ import type { MobileRoute } from "../tabs";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { playlistAccent } from "../../ui/theme";
-import { Button, ConfirmDialog, ListMessage, NavBar, Sheet, TextField } from "../ui/kit";
-import { DetailHero } from "../ui/DetailHero";
+import { Button, ConfirmDialog, ListMessage, Sheet, TextField } from "../ui/kit";
+import { playlistDetailPalette } from "../ui/detailPalette";
+import { DetailHero, DetailStickyBar, HeroAction } from "../ui/DetailHero";
 import { DetailSong, TrackMenus, trackActions } from "../ui/TrackActions";
 import { ShelfCover } from "../ui/ShelfCover";
 
@@ -64,23 +65,26 @@ export function LocalDetailPage(p: { core: Core; snapshot: PluginSnapshot; id: s
   const covers = computed(() => { mirror.revision(); return item() ? service.artwork(p.id) : []; });
   const sourceCount = computed(() => { mirror.revision(); return item() ? service.sources(p.id).length : 0; });
   const accent = playlistAccent(p.core, () => covers()[0] ?? undefined, () => tracks()[0]?.source, "all");
+  const palette = computed(() => playlistDetailPalette(accent()?.primary, colorScheme() === "dark"));
   const playing = usePlayingKey(p.core), scroll = createAnimatedValue(0);
   const panel = signal<"edit" | "rename" | "delete" | null>(null), name = signal("");
   const close = () => panel.set(null);
   function play(index: number) {
     void p.core.player.play(tracks(), index).catch(e => toast.show({ title: "播放失败", description: errorMessage(e), tone: "error" }));
   }
-  return <View class="flex-1 bg-background"><List class="flex-1" scrollValue={scroll} each={tracks()} keyExtractor={trackKey}
-    estimatedItemSize={token("mobile-track-height")} contentStyle={{ paddingBottom: p.bottom }}
+  return <View class="flex-1" style={{ backgroundColor: palette().background }}><List class="flex-1" scrollValue={scroll} each={tracks()} keyExtractor={trackKey}
+    estimatedItemSize={56} contentStyle={{ paddingBottom: p.bottom }}
     header={<View><DetailHero title={item()?.title ?? ""} origin={item()?.kind === "liked" ? "喜欢列表" : "本地歌单"} count={tracks().length + " 首 · " + sourceCount() + " 个来源"}
-      description={item()?.description} tint={accent()?.soft ?? token("mobile-group-surface")} art={<Mosaic covers={covers()} class="absolute inset-0" />}>
-      <View class="flex-1"><Button pill title="播放全部" variant="primary" disabled={!tracks().length} onPress={() => play(0)} /></View>
-      <If when={item()?.kind === "user"}><View class="flex-1"><Button pill title="添加歌曲" variant="secondary" onPress={p.search} /></View>
-        <Button title="管理" onPress={() => panel.set("edit")} /></If>
+      description={item()?.description} palette={palette()} art={<Mosaic covers={covers()} class="absolute inset-0" />}>
+      <HeroAction title="播放全部" icon="play" colors={palette().primary} disabled={!tracks().length} onPress={() => play(0)} />
+      <If when={item()?.kind === "user"}>
+        <HeroAction title="添加歌曲" icon="plus" colors={palette().secondary} onPress={p.search} />
+        <HeroAction iconOnly title="管理歌单" icon="more" colors={palette().secondary} onPress={() => panel.set("edit")} />
+      </If>
     </DetailHero><If when={!tracks().length}><ListMessage title="还没有歌曲" note={item()?.kind === "liked" ? "点歌曲旁的爱心即可收藏" : "搜索歌曲，或从歌曲菜单存入此歌单"} /></If></View>}>
-    {(t, i) => <DetailSong sourceName={sourceIdentity(p.snapshot, t().source).title} actions={actions} track={t()} index={i()} playing={playing() === trackKey(t())} play={() => play(i())} />}
-  </List><NavBar title="" scroll={scroll} back={p.back} />
-  <TrackMenus actions={actions} queue={p.queue} remove={t => service.remove(p.id, [trackKey(t)])} />
+    {(t, i) => <DetailSong palette={palette()} showCover sourceName={sourceIdentity(p.snapshot, t().source).title} actions={actions} track={t()} index={i()} playing={playing() === trackKey(t())} play={() => play(i())} />}
+  </List><DetailStickyBar title={item()?.title ?? ""} scroll={scroll} palette={palette()} back={p.back} />
+  <TrackMenus palette={palette()} actions={actions} queue={p.queue} remove={t => service.remove(p.id, [trackKey(t)])} />
   <Sheet open={panel() === "edit"} title="管理本地歌单" close={close}>
     <Button title="重命名" onPress={() => { name.set(item()!.title); panel.set("rename"); }} />
     <Button title="删除歌单" variant="destructiveText" onPress={() => panel.set("delete")} /></Sheet>
