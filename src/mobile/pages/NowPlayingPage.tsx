@@ -1,7 +1,7 @@
 import { cleanup, computed, createAnimatedValue, platform, reduceMotion, safeArea, Scroll, signal, Text, token, View, windowSize, type PanEvent, type ScrollRef } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
-import { NowPlayingArtwork } from "haiku/native";
+import { NowPlayingArtwork, NowPlayingBackdrop } from "haiku/native";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { MobilePlayback } from "../playback";
@@ -56,13 +56,15 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
       ref={r => { pager = r; }} onLayout={e => resize(e.bounds.size.width)} scrollValue={offset}
       onScrollEnd={e => page.set(Math.min(1, Math.max(0, Math.round(e.offset.x / width()))))}>
       <View class="h-full shrink-0 overflow-hidden" style={{ width: width() }}>
+        <View class="absolute inset-0 pointer-events-none"><NowPlayingBackdrop header={header()} available={available()} lyrics={false} /></View>
         <View class="absolute inset-0 pointer-events-none"><NowPlayingArtwork header={header()} available={available()} /></View>
         <View class="shrink-0" style={{ height: header() }} />
         <View class="flex-1" onLayout={e => available.set(e.bounds.size.height)} />
         <PlayerInfo info={info} />
         <NowPlayingControls player={props.player} />
       </View>
-      <View class="h-full shrink-0" style={{ width: width() }}>
+      <View class="h-full shrink-0 overflow-hidden" style={{ width: width() }}>
+        <View class="absolute inset-0 pointer-events-none"><NowPlayingBackdrop header={header()} available={available()} lyrics /></View>
         <View class="shrink-0" style={{ height: header() }} />
         <PlayerInfo info={info} lyrics />
         <PlayerLyrics />
@@ -75,17 +77,17 @@ export function NowPlayingPage(props: { player: MobilePlayback; onClose: () => v
       style={{ top: safeArea().top, pointerEvents: "box-none" }}>
       <Button accessibilityLabel="收起正在播放" onPress={close}
         class={`size-(--mobile-player-header) items-center justify-center active:opacity-75 ${focus}`}>
-        <Icon name="down" class="size-(--mobile-player-icon)" tint={token("mobile-player-ink")} />
+        <Icon name="down" class="size-(--mobile-player-icon)" tint={token("mobile-player-header-ink")} />
       </Button>
       <View class="flex-row items-center" style={{ pointerEvents: "box-none" }}>
         <Each of={tabs}>{(label, index) => <Button accessibilityLabel={label()} selected={page() === index()}
           onPress={() => select(index())}
           class={`h-(--mobile-player-header) w-(--mobile-player-tab-width) items-center justify-center active:opacity-75 ${focus}`}
           style={{ marginLeft: index() ? token("mobile-player-tab-gap") : 0 }}>
-          <Text class={page() === index() ? "font-semibold text-mobile-player-ink" : "text-mobile-player-inactive"}
+          <Text class={page() === index() ? "font-semibold text-mobile-player-header-ink" : "text-mobile-player-header-inactive"}
             style={{ fontSize: token("mobile-player-tab-size"), numberOfLines: 1 }}>{label()}</Text>
         </Button>}</Each>
-        <View class="absolute rounded-full bg-mobile-player-ink pointer-events-none w-(--mobile-player-indicator-width) h-(--mobile-player-indicator-height)"
+        <View class="absolute rounded-full bg-mobile-player-header-ink pointer-events-none w-(--mobile-player-indicator-width) h-(--mobile-player-indicator-height)"
           style={{ left: (token("mobile-player-tab-width") - token("mobile-player-indicator-width")) / 2,
             top: (token("mobile-player-header") + token("mobile-player-tab-size")) / 2 + token("mobile-player-indicator-gap"),
             transform: [{ translateX: indicator() }] }} />

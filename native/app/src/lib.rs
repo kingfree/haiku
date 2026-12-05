@@ -46,6 +46,7 @@ pub use lyrics_view::NowPlayingLyrics;
 pub use seek_bar::{NowPlayingSeekBar, SeekBar};
 mod mobile_poster;
 pub use mobile_poster::NowPlayingArtwork;
+pub use mobile_poster::NowPlayingBackdrop;
 pub use progress_ring::ProgressRing;
 pub use track_list::TrackList;
 
@@ -153,6 +154,7 @@ fn native(registry: &mut Registry) {
             ui_asset!("icons/refresh-double.svg"),
             ui_asset!("icons/key-command.svg"),
             ui_asset!("icons/code-brackets.svg"),
+            ui_asset!("icons/trash.svg"),
             ui_asset!("icons/minus.svg"),
             ui_asset!("icons/square.svg"),
             ]
@@ -166,6 +168,7 @@ fn native(registry: &mut Registry) {
     registry.register::<NowPlayingLyrics>();
     registry.register::<NowPlayingSeekBar>();
     registry.register::<NowPlayingArtwork>();
+    registry.register::<NowPlayingBackdrop>();
     registry.register::<PlayerDock>();
     registry.register::<NowPlaying>();
 }

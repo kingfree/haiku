@@ -20,13 +20,13 @@ export function PlayerInfo(p: { info: ReturnType<typeof playerInfo>; lyrics?: bo
   return <View class={`flex-row items-center gap-3 shrink-0 px-(--mobile-player-inset) ${p.lyrics ? "mt-2 mb-3" : ""}`}
     style={p.lyrics ? undefined : { marginBottom: windowSize().height <= 700 ? 12 : 25 }}>
     <View class={`flex-1 min-w-0 ${p.lyrics ? "gap-0.5" : "gap-1.5"}`}>
-      <Text class="text-mobile-player-ink font-semibold" style={{ numberOfLines: p.lyrics ? 1 : 2, textOverflow: "ellipsis",
+      <Text class={`${p.lyrics ? "text-mobile-player-lyric-ink" : "text-mobile-player-ink"} font-semibold`} style={{ numberOfLines: p.lyrics ? 1 : 2, textOverflow: "ellipsis",
         fontSize: p.lyrics ? token("mobile-player-lyric-title-size") : Math.max(23, Math.min(29, windowSize().width * 0.0655)) }}>{p.info.current()?.title}</Text>
-      <Text class="text-mobile-player-secondary" style={{ numberOfLines: 1, textOverflow: "ellipsis", fontSize: token("mobile-player-body-size") }}>{p.info.credit()}</Text>
+      <Text class={p.lyrics ? "text-mobile-player-lyric-secondary" : "text-mobile-player-secondary"} style={{ numberOfLines: 1, textOverflow: "ellipsis", fontSize: token("mobile-player-body-size") }}>{p.info.credit()}</Text>
     </View>
     <Button class={`size-(--mobile-touch-target) items-center justify-center active:opacity-60 ${p.lyrics ? "-mr-2" : ""}`}
       accessibilityLabel={p.info.selected() ? "取消喜欢" : "喜欢"} selected={p.info.selected()} onPress={p.info.toggleLike}>
-      <Icon name={p.info.selected() ? "harmonyosHeartFill" : "harmonyosHeart"} tint={token("mobile-player-ink")} /></Button>
+      <Icon name={p.info.selected() ? "harmonyosHeartFill" : "harmonyosHeart"} tint={token(p.lyrics ? "mobile-player-lyric-ink" : "mobile-player-ink")} /></Button>
   </View>;
 }
 

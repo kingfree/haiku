@@ -251,7 +251,7 @@ fn karaoke_line(p: Rc<Presentation>, at: Position, mobile: bool) -> impl IntoEle
                         .font_family(player_font)
                         .line_height(nsh_core::LineHeight::Multiple(1.4))
                         .font_weight(if mobile { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                        .text_color(move || theme().color(if mobile { "mobile-player-secondary" } else { "lyric-inactive" }).unwrap())
+                        .text_color(move || theme().color(if mobile { "mobile-player-lyric-secondary" } else { "lyric-inactive" }).unwrap())
                         .on_layout(move |b: &Bounds<Points>| width.set(b.size.width.0)),
                 )
                 .child(
@@ -270,7 +270,7 @@ fn karaoke_line(p: Rc<Presentation>, at: Position, mobile: bool) -> impl IntoEle
                                 .font_family(player_font)
                                 .line_height(nsh_core::LineHeight::Multiple(1.4))
                                 .font_weight(if mobile { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                                .text_color(move || theme().color(if mobile { "mobile-player-ink" } else { "lyric-active" }).unwrap()),
+                                .text_color(move || theme().color(if mobile { "mobile-player-lyric-ink" } else { "lyric-active" }).unwrap()),
                         ),
                 )
         },
@@ -309,7 +309,7 @@ pub fn NowPlayingLyrics(props: NowPlayingLyricsProps) -> impl IntoElement {
         .child(when(move || !full() && preview.with(Option::is_some), move ||
             text(move || preview.get().unwrap_or_default())
                 .mt(move || player_size("mobile-player-preview-gap"))
-                .number_of_lines(1_u32).app_class("truncate text-mobile-player-secondary")
+                .number_of_lines(1_u32).app_class("truncate text-mobile-player-lyric-secondary")
                 .text_size(move || player_size("mobile-player-body-size"))))
 }
 
@@ -450,7 +450,7 @@ fn lyric_list(p: Rc<Presentation>, mobile: bool) -> impl IntoElement {
                             .text_size(move || if mobile { player_size(if current.get() == Some(at.index()) { "mobile-player-title-size" } else { "mobile-player-line-size" }) } else { px(24.) })
                             .font_family(player_font).line_height(nsh_core::LineHeight::Multiple(1.4)).style_with(move |s| s.font_weight(if !mobile { FontWeight::MEDIUM } else if current.get() == Some(at.index()) { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }))
                             .opacity(move || if current.get() == Some(at.index()) && line(lyrics,at).is_some_and(|l|!l.words.is_empty()) {0_f32} else {1_f32})
-                            .text_color(move ||theme().color(if current.get() == Some(at.index()) {if mobile {"mobile-player-ink"} else {"lyric-active"}} else if mobile {"mobile-player-weak"} else {"lyric-inactive"}).unwrap())
+                            .text_color(move ||theme().color(if current.get() == Some(at.index()) {if mobile {"mobile-player-lyric-ink"} else {"lyric-active"}} else if mobile {"mobile-player-lyric-inactive"} else {"lyric-inactive"}).unwrap())
                         )
                         .child(when(move ||current.get() == Some(at.index()) && line(lyrics,at).is_some_and(|l|!l.words.is_empty()), move || {
                             let p = p.clone();
@@ -503,7 +503,7 @@ fn lyric_list(p: Rc<Presentation>, mobile: bool) -> impl IntoElement {
         .child(when(move || mobile && lyrics.with(|l| l.lines.is_empty()), move ||
             view().absolute().inset_0().justify_center()
                 .child(when(move || loading.get(), lyrics_skeleton))
-                .child(when(move || !loading.get(), || text("暂无歌词").app_class("text-center text-mobile-player-weak")
+                .child(when(move || !loading.get(), || text("暂无歌词").app_class("text-center text-mobile-player-lyric-inactive")
                     .text_size(move || player_size("mobile-player-body-size"))))))
         .child(when(
             move || {

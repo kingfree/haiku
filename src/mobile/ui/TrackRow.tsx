@@ -7,7 +7,42 @@ import type { Accent } from "../../ui/theme";
 import { Icon } from "../../ui/Icon";
 import { ShelfCover } from "./ShelfCover";
 
-const qualityNames: Record<string, string> = { standard: "标准", high: "高品质", lossless: "无损", hires: "Hi-Res" };
+const qualityNames: Record<string, string> = {
+  master: "母带", jymaster: "母带", atmos: "全景声", dolby: "杜比", spatial: "全景声",
+  hires: "Hi-Res", "hi-res": "Hi-Res", lossless: "无损", sq: "无损", flac: "无损",
+  high: "高品质", hq: "高品质", standard: "标准",
+};
+
+const qualityPalette = [
+  ["mobile-quality-master-bg", "mobile-quality-master-fg"],
+  ["mobile-quality-hires-bg", "mobile-quality-hires-fg"],
+  ["mobile-quality-lossless-bg", "mobile-quality-lossless-fg"],
+  ["mobile-quality-high-bg", "mobile-quality-high-fg"],
+  ["mobile-quality-standard-bg", "mobile-quality-standard-fg"],
+  ["mobile-quality-other-bg", "mobile-quality-other-fg"],
+] as const;
+
+type QualityTone = typeof qualityPalette[number];
+
+const qualityTones: Record<string, QualityTone> = {
+  master: qualityPalette[0], jymaster: qualityPalette[0], atmos: qualityPalette[0],
+  dolby: qualityPalette[0], spatial: qualityPalette[0], 母带: qualityPalette[0], 全景声: qualityPalette[0], 杜比: qualityPalette[0],
+  hires: qualityPalette[1], "hi-res": qualityPalette[1], hr: qualityPalette[1],
+  lossless: qualityPalette[2], sq: qualityPalette[2], flac: qualityPalette[2], 无损: qualityPalette[2],
+  high: qualityPalette[3], hq: qualityPalette[3], 高品质: qualityPalette[3], 极高: qualityPalette[3],
+  standard: qualityPalette[4], 标准: qualityPalette[4],
+};
+
+function qualityBadge(raw: string): { label: string; bg: QualityTone[0]; fg: QualityTone[1] } {
+  const key = raw.trim().toLowerCase();
+  let tone = qualityTones[key];
+  if (!tone) {
+    let hash = 0;
+    for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+    tone = qualityPalette[hash % qualityPalette.length];
+  }
+  return { label: qualityNames[key] ?? raw, bg: tone[0], fg: tone[1] };
+}
 
 /** Renders source emphasis, or literal keyword matches from plain-text sources, inside one paragraph. */
 export function resultText(value: string, keyword?: string, highlight?: string) {
@@ -20,8 +55,10 @@ export function resultText(value: string, keyword?: string, highlight?: string) 
 export function TrackRow(props: {
   track: HomeTrack; accent?: Accent; keyword?: string; playing: boolean; disabled?: boolean; trailing?: "play" | "playing"; onPlay: () => void;
 }) {
-  const quality = () => props.track.quality?.[0];
-  const hiRes = () => ["hires", "hi-res"].includes(quality()?.toLowerCase() ?? "");
+  const quality = () => {
+    const raw = props.track.quality?.[0];
+    return raw ? qualityBadge(raw) : undefined;
+  };
   return <View class="h-(--mobile-track-height) flex-row items-center">
     <Button selected={props.playing} disabled={props.disabled} accessibilityLabel={`播放${props.keyword ? stripHighlight(props.track.title) : props.track.title}`} onPress={props.onPlay}
       class={`flex-1 min-w-0 h-full flex-row items-center gap-(--mobile-card-gap) active:opacity-60 ${focus}`}>
@@ -30,11 +67,11 @@ export function TrackRow(props: {
         <Text class={props.playing ? "w-full font-medium text-primary" : "w-full font-medium text-foreground"}
           style={{ color: props.playing ? props.accent?.primary : undefined, fontSize: token("mobile-track-title-size"), numberOfLines: 1, textOverflow: "ellipsis" }}>{resultText(props.track.title, props.keyword)}</Text>
         <View class="flex-row items-center gap-(--mobile-label-gap)">
-          <If when={!!quality()}><View class="shrink-0 rounded-full bg-muted px-(--mobile-track-quality-px) py-(--mobile-track-quality-py)"
-            style={{ backgroundColor: hiRes() ? (props.accent?.primary ?? token("primary")).slice(0, 7) + "26" : undefined }}>
-            <Text class={hiRes() ? "font-semibold text-primary-soft-foreground" : "text-muted-foreground"}
-              style={{ color: hiRes() ? props.accent?.onSoft : undefined, fontSize: token("mobile-track-quality-size"), numberOfLines: 1 }}>
-              {qualityNames[quality()!] ?? quality()}
+          <If when={!!quality()}><View class="shrink-0 rounded-full px-(--mobile-track-quality-px) py-(--mobile-track-quality-py)"
+            style={{ backgroundColor: token(quality()!.bg) }}>
+            <Text class="font-semibold"
+              style={{ color: token(quality()!.fg), fontSize: token("mobile-track-quality-size"), numberOfLines: 1 }}>
+              {quality()!.label}
             </Text>
           </View></If>
           <Text class="flex-1 min-w-0 text-muted-foreground"

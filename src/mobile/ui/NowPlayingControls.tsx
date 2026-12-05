@@ -26,7 +26,7 @@ const button = `min-w-(--mobile-touch-target) min-h-(--mobile-player-header) ite
 export function PlayButton(p: { player: MobilePlayback; compact?: boolean }) {
   const { playing, buffering, core, command } = p.player;
   return <Button class={button} accessibilityLabel={playing() || buffering() ? "暂停" : "播放"} onPress={() => void command(core.player.toggle())}>
-    <View class={`rounded-full bg-mobile-player-ink items-center justify-center ${p.compact ? "size-(--mobile-player-lyric-play-size)" : windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}>
+    <View class={`rounded-full bg-mobile-player-transport-ink items-center justify-center ${p.compact ? "size-(--mobile-player-lyric-play-size)" : windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}>
       <If when={buffering()} else={<Image src={playing() ? pause : play}
         class={p.compact ? "size-(--mobile-player-lyric-play-icon)" : "size-(--mobile-player-play-icon)"}
         style={{ marginLeft: playing() ? 0 : p.compact ? 2 : 3, tintColor: token("mobile-player-shade-bottom") }} />}>
@@ -46,17 +46,17 @@ export function NowPlayingControls(props: { player: MobilePlayback }) {
     </View>
     <View class="flex-row items-center justify-between -mx-2" style={{ marginTop: Math.max(10, Math.min(23, windowSize().height * 0.024)) }}>
       <Button class={button} accessibilityLabel={`播放模式，当前${modes[mode()].label}`} onPress={() => void command(core.player.setMode(modes[mode()].next))}>
-        <Image class="size-(--mobile-player-icon)" src={modes[mode()].icon} style={{ tintColor: token(mode() === "sequential" ? "mobile-player-secondary" : "mobile-player-ink") }} />
+        <Image class="size-(--mobile-player-icon)" src={modes[mode()].icon} style={{ tintColor: token(mode() === "sequential" ? "mobile-player-transport-secondary" : "mobile-player-transport-ink") }} />
       </Button>
       <Button class={button} accessibilityLabel="上一首" onPress={() => void command(core.player.previous())}>
-        <Image src={previous} class="size-(--mobile-player-skip-icon)" style={{ tintColor: token("mobile-player-ink") }} />
+        <Image src={previous} class="size-(--mobile-player-skip-icon)" style={{ tintColor: token("mobile-player-transport-ink") }} />
       </Button>
       <PlayButton player={props.player} />
       <Button class={button} accessibilityLabel="下一首" onPress={() => void command(core.player.next())}>
-        <Image src={next} class="size-(--mobile-player-skip-icon)" style={{ tintColor: token("mobile-player-ink") }} />
+        <Image src={next} class="size-(--mobile-player-skip-icon)" style={{ tintColor: token("mobile-player-transport-ink") }} />
       </Button>
       <Button class={button} accessibilityLabel="播放队列" onPress={() => queueOpen.set(true)}>
-        <Icon name="playlist" class="size-(--mobile-player-icon)" tint={token("mobile-player-secondary")} />
+        <Icon name="playlist" class="size-(--mobile-player-icon)" tint={token("mobile-player-transport-secondary")} />
       </Button>
     </View>
   </View>;

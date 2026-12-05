@@ -114,7 +114,7 @@ export function MobileShell() {
   const stack = createNavStack<MobileRoute>([{ kind: "root" }]);
   const webUrl = signal(""), backup = backupSettings({ get core() { return plugins.core()!; } });
   const queueOpen = signal(false), mini = signal(false), expanded = signal(false);
-  const statusBar = (): StatusBar => ({ foreground: expanded() ? (hexToOklch(token("mobile-player-ink"))[0] > 0.5 ? "light" : "dark") : "auto" });
+  const statusBar = (): StatusBar => ({ foreground: expanded() ? (hexToOklch(token("mobile-player-header-ink"))[0] > 0.5 ? "light" : "dark") : "auto" });
   const fullPage = () => {
     const top = stack.routes().at(-1);
     return top?.kind === "setting" && top.page === "web";

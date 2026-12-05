@@ -1,5 +1,8 @@
 import { computed, createAnimatedValue, effect, List, signal, Text, token, View, type InputRef, type ListRef } from "nsh";
+import { Button as Pressable } from "nsh/base";
 import { Button, createPullRefresh, RefreshIndicator, refreshIndicator } from "../ui/kit";
+import { focus } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../../state/plugins";
 import { createSearch, stripHighlight } from "../../state/search";
@@ -131,8 +134,11 @@ export function SearchPage(props: {
         <SearchError message={search.error()} retry={() => void search.more()} />
       </If>}>
       {entry => <If when={entry().item} else={<>
-        <View class="mx-(--mobile-page-inset) flex-row items-center justify-between"><Text role="header" class="flex-1 min-w-0 font-semibold text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>{entry().title}</Text>
-          <IconAction icon="right" title={`查看${entry().title}的全部结果`} press={() => search.selectSource(entry().id!)} /></View>
+        <Pressable accessibilityLabel={`查看${entry().title}的全部结果`} onPress={() => search.selectSource(entry().id!)}
+          class={`h-(--mobile-touch-target) px-(--mobile-page-inset) flex-row items-center justify-between active:opacity-60 ${focus}`}>
+          <Text role="header" class="flex-1 min-w-0 font-semibold text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>{entry().title}</Text>
+          <View class="size-(--mobile-touch-target) items-center justify-center"><Icon name="right" small color="muted-foreground" /></View>
+        </Pressable>
         <If when={!!entry().note}><Text class="mx-(--mobile-page-inset) text-xs text-muted-foreground">{entry().note}</Text></If>
       </>}>{item => row(item)}</If>}
     </List>
