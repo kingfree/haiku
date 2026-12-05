@@ -1,6 +1,6 @@
 //! Runtime cover colors are data; widgets consume only the semantic roles below.
 use crate::mobile_poster::CoverTextures;
-use haiku_palette::{CoverRamp, CoverTheme, RgbaColor, ink_over};
+use haiku_palette::{CoverRamp, CoverTheme, RgbaColor, ink_set_over};
 use nsh_core::{Hsla, Rgba, prelude::*};
 use std::sync::Arc;
 
@@ -50,32 +50,43 @@ pub(crate) fn apply_into(tokens: &mut nsh_core::element::Tokens, cover: Option<&
     let (lyrics_top, lyrics_bottom) = ramp.lyrics_stops();
     let lyrics = [lyrics_top, lyrics_bottom];
 
-    // The surface under the header and under the transport, for the icons drawn on top of them.
+    let header_set = ink_set_over(&header_surfaces, theme.seed);
+    let lower_set = ink_set_over(&lower_surfaces, theme.seed);
+    let lyrics_set = ink_set_over(&lyrics, theme.seed);
+
+    // The surface under the header and under the transport, plus cover-derived light `surface`
+    // and deep `primary` foreground roles replacing flat white and black.
     tokens.set_color("mobile-player-shade-top", adaptive(header));
     tokens.set_color("mobile-player-shade-bottom", adaptive(transport));
-    tokens.set_color("mobile-player-header-ink", adaptive(ink_over(&header_surfaces, 1.0, 4.5)));
+    tokens.set_color("mobile-player-header-ink", adaptive(header_set.ink));
     tokens.set_color(
         "mobile-player-header-inactive",
-        adaptive(ink_over(&header_surfaces, 0.64, 3.2)),
+        adaptive(header_set.tier(&header_surfaces, 0.40, 1.0, 0.44)),
     );
-    let lower_ink = ink_over(&lower_surfaces, 1.0, 4.5);
-    let lower_secondary = ink_over(&lower_surfaces, 0.72, 4.5);
-    let lower_weak = ink_over(&lower_surfaces, 0.22, 1.0);
+    let lower_ink = lower_set.ink;
+    let lower_secondary = lower_set.tier(&lower_surfaces, 0.68, 4.2, 0.84);
+    let lower_buffered = lower_set.tier(&lower_surfaces, 0.38, 1.0, 0.42);
+    let lower_weak = lower_set.tier(&lower_surfaces, 0.16, 1.0, 0.20);
     tokens.set_color("mobile-player-ink", adaptive(lower_ink));
     tokens.set_color("mobile-player-secondary", adaptive(lower_secondary));
+    tokens.set_color("mobile-player-buffered", adaptive(lower_buffered));
     tokens.set_color("mobile-player-weak", adaptive(lower_weak));
     tokens.set_color("mobile-player-transport-ink", adaptive(lower_ink));
     tokens.set_color("mobile-player-transport-secondary", adaptive(lower_secondary));
+    tokens.set_color("mobile-player-on-ink", adaptive(lower_set.on_ink));
     tokens.set_color("mobile-player-lyric-surface", adaptive(lyrics_bottom));
-    tokens.set_color("mobile-player-lyric-ink", adaptive(ink_over(&lyrics, 1.0, 4.5)));
+    // Lyrics retain three distinct tiers derived from the cover's tonal ink: sung/active (`ink`),
+    // unsung active (`secondary`), and non-current lines (`inactive`, further dimmed in `lyrics_view`).
+    tokens.set_color("mobile-player-lyric-ink", adaptive(lyrics_set.ink));
     tokens.set_color(
         "mobile-player-lyric-secondary",
-        adaptive(ink_over(&lyrics, 0.72, 4.5)),
+        adaptive(lyrics_set.tier(&lyrics, 0.62, 3.8, 0.78)),
     );
     tokens.set_color(
         "mobile-player-lyric-inactive",
-        adaptive(ink_over(&lyrics, 0.56, 3.2)),
+        adaptive(lyrics_set.tier(&lyrics, 0.56, 3.0, 0.68)),
     );
+    tokens.set_color("mobile-player-lyric-on-ink", adaptive(lyrics_set.on_ink));
     tokens.set_color("now-playing-background", adaptive(theme.background));
     tokens.set_color("now-playing-shade-top", adaptive(theme.shade_top));
     tokens.set_color("now-playing-shade-bottom", adaptive(theme.shade_bottom));

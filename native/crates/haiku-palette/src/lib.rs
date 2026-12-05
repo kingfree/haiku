@@ -62,6 +62,8 @@ impl RgbaColor {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CoverTheme {
     pub is_light: bool,
+    /// Representative chromatic seed extracted from the cover's dominant cluster.
+    pub seed: RgbaColor,
     pub background: RgbaColor,
     pub shade_top: RgbaColor,
     pub shade_bottom: RgbaColor,
@@ -100,30 +102,95 @@ fn contrast_ratio(fg: RgbaColor, bg: RgbaColor) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-fn with_min_contrast(
+fn with_min_contrast_capped(
     hue: f64,
     chroma: f64,
     tone: f64,
     base_alpha: f64,
     min_contrast: f64,
+    max_alpha: f64,
     bg: RgbaColor,
 ) -> RgbaColor {
     let base = RgbaColor::from_hct(hue, chroma, tone, 1.0);
-    let mut alpha = base_alpha;
-    while alpha < 0.96 {
+    let cap = max_alpha.clamp(base_alpha, 1.0);
+    let mut alpha = base_alpha.clamp(0.0, 1.0);
+    while alpha < cap {
         let candidate = RgbaColor {
-            a: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+            a: (alpha * 255.0).round() as u8,
             ..base
         };
         if contrast_ratio(candidate, bg) >= min_contrast {
             return candidate;
         }
-        alpha = (alpha + 0.04).min(0.96);
+        alpha = (alpha + 0.04).min(cap);
     }
     RgbaColor {
-        a: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+        a: (alpha * 255.0).round() as u8,
         ..base
     }
+}
+
+/// Derives cover-tinted HCT `(tone, chroma)` parameters for the paired light `surface` (replacing
+/// pure white) and deep `primary` (replacing pure black) roles. Truly neutral/grayscale covers stay
+/// neutral instead of inventing hue; yellow-olive hues stay restrained so they never turn muddy.
+fn tonal_ink_params(hue: f64, chroma: f64) -> ((f64, f64), (f64, f64)) {
+    let olive_band = (74.0..=118.0).contains(&hue);
+    let neutral = chroma < 6.0;
+    let surface = if neutral {
+        let c = (chroma * 0.35).min(2.0);
+        (93.0, c)
+    } else {
+        let c = if olive_band {
+            (chroma * 0.42).clamp(11.0, 19.0)
+        } else {
+            (chroma * 0.56).clamp(16.0, 26.0)
+        };
+        // Tone 90.5 leaves room inside the sRGB gamut for red/amber hues to stay visibly tinted
+        // instead of clipping back toward white, while keeping > 9:1 contrast on dark backdrops.
+        (90.5, c)
+    };
+    let primary = if neutral {
+        let c = (chroma * 0.45).min(2.5);
+        (18.0, c)
+    } else if olive_band {
+        let c = (chroma * 0.72).clamp(18.0, 30.0);
+        (23.0, c)
+    } else {
+        let c = (chroma * 0.90).clamp(28.0, 48.0);
+        (26.0, c)
+    };
+    (surface, primary)
+}
+
+/// Steps `tone` outward toward higher contrast only when a mid-tone backdrop prevents the default
+/// tonal `surface`/`primary` from clearing `min_contrast`.
+fn ensure_opaque_contrast(
+    hue: f64,
+    chroma: f64,
+    mut tone: f64,
+    is_light: bool,
+    min_contrast: f64,
+    surfaces: &[RgbaColor],
+) -> (f64, RgbaColor) {
+    let worst = |t: f64| {
+        let c = RgbaColor::from_hct(hue, chroma, t, 1.0);
+        surfaces
+            .iter()
+            .map(|s| contrast_ratio(c, *s))
+            .fold(f64::MAX, f64::min)
+    };
+    while worst(tone) < min_contrast {
+        let next = if is_light {
+            (tone + 2.0).min(98.5)
+        } else {
+            (tone - 2.0).max(10.0)
+        };
+        if (next - tone).abs() < 1e-3 {
+            break;
+        }
+        tone = next;
+    }
+    (tone, RgbaColor::from_hct(hue, chroma, tone, 1.0))
 }
 
 fn hue_distance(a: f64, b: f64) -> f64 {
@@ -159,27 +226,28 @@ fn build_cover_theme(hue: f64, chroma: f64, dominant_tone: f64, average_tone: f6
         (tone, chroma.min(44.0))
     };
 
+    let seed = RgbaColor::from_hct(hue, chroma, dominant_tone.clamp(15.0, 85.0), 1.0);
     let background = RgbaColor::from_hct(hue, bg_chroma, bg_tone, 1.0);
-    // Keep typography and icons subtly tinted with the cover's hue; neutral covers stay grayscale.
-    let text_chroma = if bg_chroma < 4.0 {
-        0.0
-    } else {
-        (bg_chroma * 0.32).clamp(2.0, 14.0)
-    };
+    let ((surface_tone, surface_chroma), (primary_tone, primary_chroma)) =
+        tonal_ink_params(hue, chroma.max(bg_chroma));
 
     if is_light {
         let shade_top = RgbaColor::from_hct(hue, bg_chroma * 0.55, (bg_tone + 6.0).min(99.0), 0.22);
         let shade_bottom =
             RgbaColor::from_hct(hue, (bg_chroma * 1.05).min(38.0), (bg_tone - 12.0).max(64.0), 0.18);
-        let foreground = RgbaColor::from_hct(hue, text_chroma, 14.0, 1.0);
-        let muted = with_min_contrast(hue, text_chroma, 16.0, 0.62, 4.6, background);
-        let surface = RgbaColor::from_hct(hue, text_chroma, 12.0, 0.08);
-        let lyric_active = RgbaColor::from_hct(hue, text_chroma * 0.9, 10.0, 1.0);
-        let lyric_inactive = with_min_contrast(hue, text_chroma, 14.0, 0.48, 3.2, background);
-        let progress_track = RgbaColor::from_hct(hue, text_chroma, 12.0, 0.14);
-        let progress_buffered = RgbaColor::from_hct(hue, text_chroma, 12.0, 0.26);
+        let (fg_tone, foreground) =
+            ensure_opaque_contrast(hue, primary_chroma, primary_tone, false, 4.6, &[background]);
+        let muted = with_min_contrast_capped(hue, primary_chroma, fg_tone, 0.64, 4.5, 0.86, background);
+        let surface = RgbaColor::from_hct(hue, primary_chroma, fg_tone, 0.08);
+        let lyric_active =
+            RgbaColor::from_hct(hue, primary_chroma, (fg_tone - 2.0).max(14.0), 1.0);
+        let lyric_inactive =
+            with_min_contrast_capped(hue, primary_chroma, fg_tone, 0.54, 3.2, 0.72, background);
+        let progress_track = RgbaColor::from_hct(hue, primary_chroma, fg_tone, 0.16);
+        let progress_buffered = RgbaColor::from_hct(hue, primary_chroma, fg_tone, 0.38);
         CoverTheme {
             is_light,
+            seed,
             background,
             shade_top,
             shade_bottom,
@@ -195,15 +263,19 @@ fn build_cover_theme(hue: f64, chroma: f64, dominant_tone: f64, average_tone: f6
         let shade_top =
             RgbaColor::from_hct(hue, (bg_chroma * 0.9).min(42.0), (bg_tone + 14.0).min(48.0), 0.14);
         let shade_bottom = RgbaColor::from_hct(hue, bg_chroma * 0.85, (bg_tone - 10.0).max(4.0), 0.28);
-        let foreground = RgbaColor::from_hct(hue, text_chroma * 0.65, 95.0, 1.0);
-        let muted = with_min_contrast(hue, text_chroma * 0.75, 92.0, 0.70, 4.6, background);
-        let surface = RgbaColor::from_hct(hue, text_chroma * 0.5, 96.0, 0.12);
-        let lyric_active = RgbaColor::from_hct(hue, text_chroma * 0.4, 98.0, 1.0);
-        let lyric_inactive = with_min_contrast(hue, text_chroma * 0.7, 94.0, 0.56, 3.2, background);
-        let progress_track = RgbaColor::from_hct(hue, text_chroma * 0.5, 96.0, 0.18);
-        let progress_buffered = RgbaColor::from_hct(hue, text_chroma * 0.5, 96.0, 0.32);
+        let (fg_tone, foreground) =
+            ensure_opaque_contrast(hue, surface_chroma, surface_tone, true, 4.6, &[background]);
+        let muted = with_min_contrast_capped(hue, surface_chroma, fg_tone, 0.66, 4.5, 0.86, background);
+        let surface = RgbaColor::from_hct(hue, surface_chroma, fg_tone, 0.12);
+        let lyric_active =
+            RgbaColor::from_hct(hue, surface_chroma, (fg_tone + 1.5).min(96.0), 1.0);
+        let lyric_inactive =
+            with_min_contrast_capped(hue, surface_chroma, fg_tone, 0.54, 3.2, 0.72, background);
+        let progress_track = RgbaColor::from_hct(hue, surface_chroma, fg_tone, 0.16);
+        let progress_buffered = RgbaColor::from_hct(hue, surface_chroma, fg_tone, 0.38);
         CoverTheme {
             is_light,
+            seed,
             background,
             shade_top,
             shade_bottom,
@@ -630,37 +702,131 @@ pub fn extract_cover_ramp_rgba(width: u32, height: u32, pixels: &[u8]) -> Result
     })
 }
 
-/// An ink that reads over every surface in `surfaces`: near-white or near-black, whichever keeps
-/// more contrast across all of them, tinted with the hue of the first so it belongs to the ramp it
-/// sits on. The opacity climbs from `base_alpha` until it clears `min_contrast` everywhere.
+/// Cover-derived tonal ink set for one backdrop region (`header`, `lower`, or `lyrics`):
+/// replaces flat white/black with cover-tinted light `surface` or deep `primary`, plus
+/// `on_ink` (the paired opposite role drawn on top of filled `ink` buttons).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InkSet {
+    hue: f64,
+    chroma: f64,
+    tone: f64,
+    /// Full-strength foreground (`surface` on dark backdrops, `primary` on light backdrops).
+    pub ink: RgbaColor,
+    /// Paired opposite foreground (`primary` inside light buttons, `surface` inside dark buttons).
+    pub on_ink: RgbaColor,
+}
+
+impl InkSet {
+    /// Returns a stepped translucent tier sharing this ink's exact cover-derived hue and tone,
+    /// raising alpha from `base_alpha` up to `max_alpha` until every surface clears `min_contrast`.
+    pub fn tier(
+        &self,
+        surfaces: &[RgbaColor],
+        base_alpha: f64,
+        min_contrast: f64,
+        max_alpha: f64,
+    ) -> RgbaColor {
+        surfaces
+            .iter()
+            .map(|surface| {
+                with_min_contrast_capped(
+                    self.hue,
+                    self.chroma,
+                    self.tone,
+                    base_alpha,
+                    min_contrast,
+                    max_alpha,
+                    *surface,
+                )
+            })
+            .max_by_key(|ink| ink.a)
+            .expect("an ink needs a surface to sit on")
+    }
+}
+
+/// Resolves a cover-derived tonal [`InkSet`] over `surfaces` anchored to `seed` (the cover's
+/// dominant color). Chooses whichever of the cover's luminous light `surface` or deep `primary`
+/// keeps stronger contrast across all `surfaces`, and pairs it with the opposite role for `on_ink`.
+///
+/// # Panics
+///
+/// Panics when `surfaces` is empty: an ink needs something to be drawn on.
+pub fn ink_set_over(surfaces: &[RgbaColor], seed: RgbaColor) -> InkSet {
+    let first = surfaces
+        .first()
+        .copied()
+        .expect("an ink needs a surface to sit on");
+    let local = Hct::new(Rgb::new(first.r, first.g, first.b));
+    let cover = Hct::new(Rgb::new(seed.r, seed.g, seed.b));
+    let (local_h, local_c) = (local.get_hue(), local.get_chroma());
+    let (cover_h, cover_c) = (cover.get_hue(), cover.get_chroma());
+
+    // Blend the cover's dominant hue toward the local backdrop edge when that edge is chromatic
+    // itself, while keeping grayscale/neutral covers neutral without inventing hue.
+    let eff_chroma = cover_c.max(local_c * 1.35);
+    let hue = if eff_chroma < 6.0 {
+        cover_h
+    } else if local_c < 6.0 {
+        cover_h
+    } else if cover_c < 6.0 {
+        local_h
+    } else {
+        blend_hue(cover_h, local_h, ((local_c - 6.0) / 18.0).clamp(0.0, 0.72))
+    };
+
+    let ((surface_tone, surface_chroma), (primary_tone, primary_chroma)) =
+        tonal_ink_params(hue, eff_chroma);
+    let worst = |tone: f64, chroma: f64| {
+        let color = RgbaColor::from_hct(hue, chroma, tone, 1.0);
+        surfaces
+            .iter()
+            .map(|surface| contrast_ratio(color, *surface))
+            .fold(f64::MAX, f64::min)
+    };
+    let use_surface = worst(surface_tone, surface_chroma) * 1.15
+        >= worst(primary_tone, primary_chroma);
+
+    if use_surface {
+        let (tone, ink) =
+            ensure_opaque_contrast(hue, surface_chroma, surface_tone, true, 4.5, surfaces);
+        let on_ink = RgbaColor::from_hct(hue, primary_chroma, primary_tone, 1.0);
+        InkSet {
+            hue,
+            chroma: surface_chroma,
+            tone,
+            ink,
+            on_ink,
+        }
+    } else {
+        let (tone, ink) =
+            ensure_opaque_contrast(hue, primary_chroma, primary_tone, false, 4.5, surfaces);
+        let on_ink = RgbaColor::from_hct(hue, surface_chroma, surface_tone, 1.0);
+        InkSet {
+            hue,
+            chroma: primary_chroma,
+            tone,
+            ink,
+            on_ink,
+        }
+    }
+}
+
+/// An ink that reads over every surface in `surfaces`, derived from the region's own tonal pair.
 ///
 /// # Panics
 ///
 /// Panics when `surfaces` is empty: an ink needs something to be drawn on.
 pub fn ink_over(surfaces: &[RgbaColor], base_alpha: f64, min_contrast: f64) -> RgbaColor {
-    let first = surfaces.first().copied().expect("an ink needs a surface to sit on");
-    let hct = Hct::new(Rgb::new(first.r, first.g, first.b));
-    let (hue, chroma) = (hct.get_hue(), hct.get_chroma());
-    // Restrained hue tint keeps light ink crisp near-white and dark ink clean charcoal, avoiding
-    // muddy yellow/brown staining on saturated covers.
-    let light_tint = if chroma < 6.0 { 0.0 } else { (chroma * 0.12).min(5.0) };
-    let dark_tint = if chroma < 6.0 { 0.0 } else { (chroma * 0.16).min(7.0) };
-    let worst = |tone: f64, tint: f64| {
-        surfaces
-            .iter()
-            .map(|surface| contrast_ratio(RgbaColor::from_hct(hue, tint, tone, 1.0), *surface))
-            .fold(f64::MAX, f64::min)
-    };
-    let (tone, tint) = if worst(98.5, light_tint) * 1.25 >= worst(10.0, dark_tint) {
-        (98.5, light_tint)
+    let first = surfaces
+        .first()
+        .copied()
+        .expect("an ink needs a surface to sit on");
+    let set = ink_set_over(surfaces, first);
+    if base_alpha >= 0.99 {
+        set.ink
     } else {
-        (10.0, dark_tint)
-    };
-    surfaces
-        .iter()
-        .map(|surface| with_min_contrast(hue, tint, tone, base_alpha, min_contrast, *surface))
-        .max_by_key(|ink| ink.a)
-        .expect("an ink needs a surface to sit on")
+        set.tier(surfaces, base_alpha, min_contrast, 0.96)
+    }
 }
 
 /// The cover's visual dominant color in HCT, with the population-weighted average tone.
@@ -1043,6 +1209,47 @@ mod tests {
             assert!(sampled.iter().any(|rgb| rgb.blue == region));
         }
         assert_eq!(sampled, sample_pixels(width, height, &pixels, None));
+    }
+
+    #[test]
+    fn ink_set_replaces_flat_white_and_black_with_cover_surface_and_primary_tiers() {
+        let chroma_of = |c: RgbaColor| Hct::new(Rgb::new(c.r, c.g, c.b)).get_chroma();
+        let tone_of = |c: RgbaColor| Hct::new(Rgb::new(c.r, c.g, c.b)).get_tone();
+
+        // Dark blue cover: light cover-tinted `surface` for text, deep `primary` for `on_ink`.
+        let dark_bg = RgbaColor::new(18, 34, 68, 255);
+        let blue_seed = RgbaColor::new(30, 88, 210, 255);
+        let dark_set = ink_set_over(&[dark_bg], blue_seed);
+        assert!(tone_of(dark_set.ink) > 88.0, "dark backdrop should use light surface ink");
+        assert!(chroma_of(dark_set.ink) >= 12.0, "surface ink should carry cover tint, not flat white");
+        assert!(tone_of(dark_set.on_ink) < 35.0, "on_ink inside light button should be deep primary");
+        assert!(chroma_of(dark_set.on_ink) >= 24.0, "primary on_ink should carry cover chroma, not flat black");
+        assert!(contrast_ratio(dark_set.ink, dark_bg) >= 4.5);
+        assert!(contrast_ratio(dark_set.on_ink, dark_set.ink) >= 7.0);
+
+        // Three-tier lyrics ladder shares RGB hue/tone and steps down cleanly in alpha.
+        let tier2 = dark_set.tier(&[dark_bg], 0.62, 3.8, 0.78);
+        let tier3 = dark_set.tier(&[dark_bg], 0.56, 3.0, 0.68);
+        assert_eq!((tier2.r, tier2.g, tier2.b), (dark_set.ink.r, dark_set.ink.g, dark_set.ink.b));
+        assert_eq!((tier3.r, tier3.g, tier3.b), (dark_set.ink.r, dark_set.ink.g, dark_set.ink.b));
+        assert!(dark_set.ink.a > tier2.a && tier2.a > tier3.a);
+
+        // Light warm rose cover: deep cover-tinted `primary` for text, light `surface` for `on_ink`.
+        let light_bg = RgbaColor::new(238, 214, 210, 255);
+        let red_seed = RgbaColor::new(204, 66, 58, 255);
+        let light_set = ink_set_over(&[light_bg], red_seed);
+        assert!(tone_of(light_set.ink) < 35.0, "light backdrop should use deep primary ink");
+        assert!(chroma_of(light_set.ink) >= 24.0, "primary ink should carry cover chroma, not flat black");
+        assert!(tone_of(light_set.on_ink) > 88.0, "on_ink inside dark button should be light surface");
+        assert!(chroma_of(light_set.on_ink) >= 12.0, "surface on_ink should carry cover tint");
+        assert!(contrast_ratio(light_set.ink, light_bg) >= 4.5);
+        assert!(contrast_ratio(light_set.on_ink, light_set.ink) >= 7.0);
+
+        // Grayscale/B&W cover stays neutral without inventing a fake tint.
+        let grey_bg = RgbaColor::new(28, 28, 28, 255);
+        let grey_set = ink_set_over(&[grey_bg], RgbaColor::new(128, 128, 128, 255));
+        assert!(chroma_of(grey_set.ink) <= 3.0);
+        assert!(chroma_of(grey_set.on_ink) <= 3.0);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { cleanup, computed, createAnimatedValue, platform, reduceMotion, safeArea, signal, Text, token, View, windowSize, type PanEvent } from "nsh";
+import { cleanup, computed, createAnimatedValue, platform, reduceMotion, safeArea, signal, token, View, windowSize, type PanEvent } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { NowPlayingArtwork, NowPlayingBackdrop } from "haiku/native";
@@ -8,7 +8,12 @@ import type { MobilePlayback } from "../playback";
 import { playerInfo, PlayerInfo, PlayerLyrics } from "../ui/NowPlayingContent";
 import { NowPlayingControls, PlayButton } from "../ui/NowPlayingControls";
 
-const tabs = ["封面", "歌词"];
+const pages = ["封面", "歌词"];
+const DOT_SIZE = 6;
+const PILL_WIDTH = 18;
+const DOT_GAP = 6;
+const INDICATOR_WIDTH = PILL_WIDTH + DOT_GAP + DOT_SIZE;
+const INDICATOR_TRAVEL = PILL_WIDTH - DOT_SIZE;
 
 /** A shell overlay with two full-width pages beneath a fixed tab bar. */
 export function NowPlayingPage(props: {
@@ -32,8 +37,7 @@ export function NowPlayingPage(props: {
   const available = signal(0);
   const info = playerInfo(props.player);
   const header = () => safeArea().top + token("mobile-player-header");
-  const stride = () => token("mobile-player-tab-width") + token("mobile-player-tab-gap");
-  const indicator = computed(() => progress().mul(stride()));
+  const indicator = computed(() => progress().mul(INDICATOR_TRAVEL));
   const translate = computed(() => presence.mul(-1).add(1).mul(windowSize().height).add(drag));
   void presence.timing(1, { duration: reduceMotion() ? 0 : 320, easing: "easeOut" }).then(({ finished }) => {
     if (finished && mounted && !closing && !dragging) props.onCoveredChange?.(true);
@@ -131,20 +135,19 @@ export function NowPlayingPage(props: {
         class={`size-(--mobile-player-header) items-center justify-center active:opacity-75 ${focus}`}>
         <Icon name="down" class="size-(--mobile-player-icon)" tint={token(page() === 1 ? "mobile-player-lyric-ink" : "mobile-player-header-ink")} />
       </Button>
-      <View class="flex-row items-center" style={{ pointerEvents: "box-none" }}>
-        <Each of={tabs}>{(label, index) => <Button accessibilityLabel={label()} selected={page() === index()}
-          onPress={() => select(index())}
-          class={`h-(--mobile-player-header) w-(--mobile-player-tab-width) items-center justify-center active:opacity-75 ${focus}`}
-          style={{ marginLeft: index() ? token("mobile-player-tab-gap") : 0 }}>
-          <Text class={page() === index()
-            ? (page() === 1 ? "font-semibold text-mobile-player-lyric-ink" : "font-semibold text-mobile-player-header-ink")
-            : (page() === 1 ? "text-mobile-player-lyric-inactive" : "text-mobile-player-header-inactive")}
-            style={{ fontSize: token("mobile-player-tab-size"), numberOfLines: 1 }}>{label()}</Text>
-        </Button>}</Each>
-        <View class={`absolute rounded-full pointer-events-none w-(--mobile-player-indicator-width) h-(--mobile-player-indicator-height) ${page() === 1 ? "bg-mobile-player-lyric-ink" : "bg-mobile-player-header-ink"}`}
-          style={{ left: (token("mobile-player-tab-width") - token("mobile-player-indicator-width")) / 2,
-            top: (token("mobile-player-header") + token("mobile-player-tab-size")) / 2 + token("mobile-player-indicator-gap"),
-            transform: [{ translateX: indicator() }] }} />
+      <View class="relative w-20 h-(--mobile-player-header) items-center justify-center">
+        <View class="relative pointer-events-none" style={{ width: INDICATOR_WIDTH, height: DOT_SIZE }}>
+          <View class={`absolute left-0 top-0 rounded-full ${page() === 1 ? "bg-mobile-player-lyric-inactive" : "bg-mobile-player-header-inactive"}`}
+            style={{ width: DOT_SIZE, height: DOT_SIZE }} />
+          <View class={`absolute right-0 top-0 rounded-full ${page() === 1 ? "bg-mobile-player-lyric-inactive" : "bg-mobile-player-header-inactive"}`}
+            style={{ width: DOT_SIZE, height: DOT_SIZE }} />
+          <View class={`absolute left-0 top-0 rounded-full ${page() === 1 ? "bg-mobile-player-lyric-ink" : "bg-mobile-player-header-ink"}`}
+            style={{ width: PILL_WIDTH, height: DOT_SIZE, transform: [{ translateX: indicator() }] }} />
+        </View>
+        <View class="absolute inset-0 flex-row items-center">
+          <Each of={pages}>{(label, index) => <Button accessibilityLabel={label()} selected={page() === index()}
+            onPress={() => select(index())} class={`flex-1 h-full active:opacity-75 ${focus}`} />}</Each>
+        </View>
       </View>
       <View class="size-(--mobile-player-header) pointer-events-none" />
     </View>

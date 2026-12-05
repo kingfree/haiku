@@ -233,7 +233,7 @@ pub fn SeekBar(props: SeekBarProps, cx: Scope<SeekBarEvent>) -> impl IntoElement
                                         .bg(move || {
                                             theme()
                                                 .color(if props.mobile.get() {
-                                                    "mobile-player-secondary"
+                                                    "mobile-player-buffered"
                                                 } else if props.immersive.get() {
                                                     "now-playing-progress-buffered"
                                                 } else if props.now_playing.get() {

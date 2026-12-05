@@ -25,7 +25,7 @@ const button = `min-w-(--mobile-touch-target) min-h-(--mobile-player-header) ite
 /** The cover transport and floating lyrics control use the same playback and buffering state. */
 export function PlayButton(p: { player: MobilePlayback; compact?: boolean }) {
   const { playing, buffering, core, command } = p.player;
-  const glyphTint = () => token(p.compact ? "mobile-player-lyric-surface" : "mobile-player-shade-bottom");
+  const glyphTint = () => token(p.compact ? "mobile-player-lyric-on-ink" : "mobile-player-on-ink");
   return <Button class={button} accessibilityLabel={playing() || buffering() ? "暂停" : "播放"} onPress={() => void command(core.player.toggle())}>
     <View class={`rounded-full items-center justify-center ${p.compact ? "bg-mobile-player-lyric-ink size-(--mobile-player-lyric-play-size)" : `bg-mobile-player-transport-ink ${windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}`}>
       <If when={buffering()} else={<Image src={playing() ? pause : play}
