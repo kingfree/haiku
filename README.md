@@ -1,34 +1,34 @@
 # Haiku
 
-基于 [Native Shell (NSH)](https://github.com/longbridge/nsh) 构建的 macOS 多插件桌面音乐播放器。前端界面使用 TypeScript / TSX，核心音频播放、曲库、存储与插件运行时均在同进程内由 Rust 实现。
+基于 [Native Shell (NSH)](https://github.com/longbridge/nsh) 构建的跨端多插件音乐播放器，支持 **macOS 桌面端** 与 **Android / iOS 移动端**（桌面与手机共用同一个应用与 Rust 核心）。前端界面使用 TypeScript / TSX，核心音频播放、曲库、存储与插件运行时均在同进程内由 Rust 实现。
 
 ## 界面预览
 
-### 发现与推荐首页
+### 桌面端（macOS）
 
-整合多插件音源切换、全局搜索 / 命令面板（`⌘K`）、聚合歌单与插件歌单侧边栏，以及底部 macOS 原生毛玻璃播放控制栏。
+| 发现与推荐首页 | 歌单详情页 | 正在播放页 |
+| :---: | :---: | :---: |
+| ![发现与推荐首页](screenshots/home.png) | ![歌单详情页](screenshots/list.png) | ![正在播放页](screenshots/playing.png) |
+| 多插件音源切换、命令面板（`⌘K`）与原生毛玻璃底栏 | 封面自动取色、字符纹理页头与一键播放 / 批量下载 | 封面动态取色双栏布局与逐字滚动歌词 |
 
-![发现与推荐首页](screenshots/home.png)
+### 移动端（Android / iOS）
 
-### 歌单详情页
-
-支持按专辑封面自动取色并搭配顶部字符纹理装饰，提供一键播放全部、批量下载及原生曲目列表展示。
-
-![歌单详情页](screenshots/list.png)
-
-### 正在播放页
-
-基于封面 Material You 动态取色的双栏沉浸式播放界面，左侧展示专辑封面与播放控制，右侧同步呈现逐字滚动歌词。
-
-![正在播放页](screenshots/playing.png)
+| 探索首页（推荐 / 分类） | 正在播放 · 封面 | 正在播放 · 歌词 |
+| :---: | :---: | :---: |
+| <img src="screenshots/mobile-discover.png" width="240" alt="移动端探索首页" /> | <img src="screenshots/mobile-playing.png" width="240" alt="移动端正在播放封面页" /> | <img src="screenshots/mobile-lyrics.png" width="240" alt="移动端正在播放歌词页" /> |
+| **资料库（歌单 / 听书 / 收藏）** | **全局搜索** | **我的与设置** |
+| <img src="screenshots/mobile-library.png" width="240" alt="移动端资料库" /> | <img src="screenshots/mobile-search.png" width="240" alt="移动端全局搜索" /> | <img src="screenshots/mobile-me.png" width="240" alt="移动端我的与设置" /> |
 
 ## 核心特性
 
-- **音频播放与音效**：基于 Symphonia 与 rodio 的流式边下边解码引擎、有界内存与磁盘前缀缓存、无缝切歌、均衡器（EQ）、响度归一化与睡眠定时。
-- **歌词体验**：支持 LRC / KRC / YRC / TTML 解析，提供双栏正在播放页逐字歌词、macOS 桌面悬浮歌词、菜单栏歌词及多来源联网歌词匹配。
-- **macOS 原生集成**：原生玻璃材质播放底栏、封面 Material You 动态取色背景、系统媒体中心与媒体键、全局快捷键。
+- **桌面与手机一体架构**：共用 `App.tsx`、业务状态层（`src/state/`）与 Rust 核心；移动端提供触控优先的悬浮胶囊导航栏、迷你播放条、封面边缘 OKLab 渐变取色翻页播放页与虚拟化列表。
+- **音频播放与有声书**：基于 Symphonia 与 rodio（Android 使用 Oboe，iOS 使用 AudioUnit）的流式边下边解码引擎、有界内存与磁盘前缀缓存、无缝切歌、均衡器（EQ）、响度归一化、睡眠定时与有声书播放支持。
+- **歌词体验**：支持 LRC / KRC / YRC / TTML 解析与多来源联网歌词匹配，提供双栏（桌面）与翻页（移动）逐字滚动歌词；桌面端额外支持悬浮歌词、菜单栏歌词及本地 AI 逐字歌词生成。
+- **系统原生集成**：
+  - **macOS**：原生玻璃材质播放底栏、封面 Material You 动态取色、系统媒体中心与媒体键、全局快捷键。
+  - **Android / iOS**：原生后台连续播放与锁屏媒体控制（Android `MediaSession` 前台服务 / 音频焦点 / 拔耳机暂停；iOS `AVAudioSession` 与 `MPNowPlayingInfoCenter`）。
 - **本地曲库与歌单**：本地音频扫描与标签读写、元数据刮削、基于 Loro CRDT 的歌单与喜欢管理、GitHub Gist 跨设备同步、离线下载与 `.haikubak` 备份/恢复。
-- **TypeScript 插件体系（v2）**：内置基于 QuickJS 的隔离插件运行时（`haiku-jsrt`），支持直接加载 `.ts` 插件源码、声明式认证、游标分页与内置开发者调试面板。
+- **TypeScript 插件体系（v2）**：内置基于 QuickJS 的隔离插件运行时（`haiku-jsrt`），支持直接加载 `.ts` 插件源码、声明式认证、游标分页、插件后台自动化任务与内置开发者调试面板。
 
 ## 内置插件
 
@@ -61,7 +61,7 @@
 - [Rust 工具链](https://rustup.rs/)（支持 Rust 2024 edition）
 - [NSH CLI](https://github.com/longbridge/nsh)（0.8.1）
 
-### Android arm64 模拟器（macOS）
+### Android arm64 模拟器与打包（macOS）
 
 安装 Android SDK、NDK、SDK CMake 和 JDK，并启动 arm64 模拟器。NSH 设置 C 编译器、链接器和 bindgen 的 sysroot，音频后端还需要 NDK 的 C++ 编译器。
 
@@ -90,6 +90,13 @@ nsh build
 # 运行 macOS 桌面应用
 nsh run App.tsx --target macos
 
+# 在 macOS 窗口中直接预览移动端界面（390×844）
+nsh run MobilePreview.tsx --target macos --window-size 390x844
+
+# 运行 Android / iOS 移动端
+nsh run --target android
+nsh run --target ios
+
 # 打包 macOS .app
 nsh package --target macos
 ```
@@ -104,16 +111,23 @@ cargo check --manifest-path native/Cargo.toml --workspace
 
 ```text
 .
-├── App.tsx                # 应用主入口
+├── App.tsx                # 应用主入口（按平台分流桌面 / 移动端）
+├── MobilePreview.tsx      # macOS 窗口预览移动端界面入口
 ├── nsh.json               # NSH 应用配置
-├── src/                   # TSX 页面、Shell 与 UI 组件库
+├── src/
+│   ├── shell/ & pages/    # 桌面端 Shell 与页面
+│   ├── mobile/            # 移动端 Shell、页面与触控组件
+│   ├── state/             # 桌面与手机共享的业务状态与数据加载
+│   └── ui/                # 共享主题 Token、图标与基础组件
+├── android/               # Android 原生前台媒体服务与 haiku-media.jar
 ├── native/
 │   ├── app/               # NSH 原生导出模块与高频 Rust UI 组件
-│   ├── crates/            # 领域 crate（audio / playback / lyrics / store / jsrt / plugins / library / services / palette / macos / model）
+│   ├── crates/            # 领域 crate（asr / audio / playback / lyrics / store / jsrt / plugins / library / services / palette / macos / model）
 │   └── tools/haiku-plugin # 插件脚手架与契约测试 CLI
 ├── plugins/               # 内置插件（subsonic、feiniu）
 ├── sdk/                   # 插件 SDK 类型定义、模板与编写指南
-├── docs/                  # 架构与插件 SDK 文档
+├── scripts/               # Android jar 构建与 arm64 APK 打包脚本
+├── docs/                  # 架构、移动端设计与插件 SDK 文档
 ├── assets/                # 应用图标与 UI 资源
 └── packaging/             # 发布打包配置
 ```
@@ -121,7 +135,10 @@ cargo check --manifest-path native/Cargo.toml --workspace
 ## 文档
 
 - [架构说明](docs/ARCHITECTURE.md)
+- [手机版架构与设计说明](docs/MOBILE.md)
+- [移动端歌单说明](docs/MOBILE_PLAYLISTS.md)
 - [插件范式 v2 与 SDK 规范](docs/PLUGIN_SDK.md)
+- [插件动作与自动化](docs/PLUGIN_ACTIONS_AUTOMATION.md)
 - [插件编写指南](sdk/GUIDE.md)
 
 ## License
