@@ -81,6 +81,7 @@ function SubSwitcher(p: {
   items: readonly string[];
   selected: number;
   progress: AnimatedNode;
+  onCover?: boolean;
   select: (index: number) => void;
 }) {
   const frames = signal<{ x: number; w: number }[]>(p.items.map(() => ({ x: 0, w: 0 })));
@@ -142,9 +143,21 @@ function SubSwitcher(p: {
         <View class="items-center justify-center"
           style={{ transformOrigin: "center center", transform: [{ scale: scale() }] }}>
           <Text class="text-[22px] font-medium text-muted-foreground"
-            style={{ lineHeight: 28, numberOfLines: 1, opacity: inactiveOpacity() }}>{label()}</Text>
+            style={{
+              lineHeight: 28,
+              numberOfLines: 1,
+              opacity: inactiveOpacity(),
+              color: p.onCover ? "#ffffffcc" : undefined,
+              textShadow: p.onCover ? [{ x: 0, y: 1, blur: 6, color: "#00000066" }] : undefined,
+            }}>{label()}</Text>
           <Text class="absolute text-[22px] font-bold text-foreground"
-            style={{ lineHeight: 28, numberOfLines: 1, opacity: weight() }}>{label()}</Text>
+            style={{
+              lineHeight: 28,
+              numberOfLines: 1,
+              opacity: weight(),
+              color: p.onCover ? "#ffffff" : undefined,
+              textShadow: p.onCover ? [{ x: 0, y: 1, blur: 8, color: "#00000073" }] : undefined,
+            }}>{label()}</Text>
         </View>
       </Button>;
     }}</Each>
@@ -152,6 +165,7 @@ function SubSwitcher(p: {
       <View class="absolute bottom-1 left-0 h-[3px] rounded-full bg-primary pointer-events-none"
         style={{
           width: SUB_PILL_WIDTH,
+          backgroundColor: p.onCover ? "#ffffff" : undefined,
           transform: [{ translateX: indicatorX() }, { scaleX: indicatorScaleX() }],
         }} />
     </If>
@@ -304,6 +318,8 @@ function Home(p: {
     };
   };
   const showSourcePicker = () => tab() === 0 || (tab() === 1 && librarySub() === 0);
+  const audiobooksSky = signal(false);
+  const libraryOverCover = () => tab() === 1 && librarySub() === 1 && audiobooksSky() && !scrolls[3].scrolled();
   const sourceControl = () => <If when={!!current()} else={
     <Button accessibilityLabel="添加音乐来源" onPress={() => p.push({ kind: "setting", page: "plugins", title: "来源与插件" })}
       class={`h-8 px-3 rounded-full flex-row items-center gap-1.5 active:opacity-60 ${focus}`}
@@ -345,7 +361,8 @@ function Home(p: {
           </View>
           <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
             <If when={isMounted(3)}>
-              <AudiobooksPage scroll={scrolls[3]} core={p.core} snapshot={p.snapshot} active={active(3)} bottomInset={p.bottom} open={p.push} />
+              <AudiobooksPage scroll={scrolls[3]} core={p.core} snapshot={p.snapshot} active={active(3)} bottomInset={p.bottom}
+                onSky={audiobooksSky.set} open={p.push} />
             </If>
           </View>
           <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
@@ -364,7 +381,7 @@ function Home(p: {
     <View class="absolute inset-x-0 flex-row items-center justify-between px-(--mobile-page-inset)"
       style={{ top: safeArea().top, height: 52, pointerEvents: "box-none" }}>
       <If when={tab() === 0}><SubSwitcher items={["推荐", "分类"]} selected={discoverSub()} progress={discoverPager.progress()} select={switchDiscover} /></If>
-      <If when={tab() === 1}><SubSwitcher items={["歌单", "听书", "收藏"]} selected={librarySub()} progress={libraryPager.progress()} select={switchLibrary} /></If>
+      <If when={tab() === 1}><SubSwitcher items={["歌单", "听书", "收藏"]} selected={librarySub()} progress={libraryPager.progress()} onCover={libraryOverCover()} select={switchLibrary} /></If>
       <If when={tab() === 2}><Text role="header" class="text-[22px] font-bold text-foreground">我的</Text></If>
       <If when={showSourcePicker()}>{sourceControl()}</If>
       <If when={tab() === 1 && librarySub() === 2}>

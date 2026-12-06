@@ -19,6 +19,20 @@ export function usePlayingKey(core: Core) {
   return playing;
 }
 
+/** Tracks both the loaded track key and whether audio playback is currently active. */
+export function usePlaybackHead(core: Core) {
+  function read(snapshot: unknown) {
+    const s = snapshot as { current?: TrackIdentity; status?: string } | null;
+    return {
+      key: s?.current ? trackKey(s.current) : "",
+      playing: s?.status === "playing" || s?.status === "loading",
+    };
+  }
+  const head = signal(read(core.player.snapshot()));
+  cleanup(core.player.onState(snapshot => head.set(read(snapshot))));
+  return head;
+}
+
 /** Play one track by inserting it after the current entry, keeping the rest of the queue. */
 export async function playInserted(core: Core, track: unknown) {
   const s = core.player.snapshot() as { tracks?: unknown[]; index?: number };

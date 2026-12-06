@@ -5,12 +5,13 @@ import { createAnimatedValue, reduceMotion, safeArea, signal, type ListRef, type
  * collapse state. Scrolling down tucks the floating tab bar away; scrolling up brings it back.
  */
 export function createHomeScroll() {
-  const y = createAnimatedValue(0), collapsed = signal(false);
+  const y = createAnimatedValue(0), collapsed = signal(false), scrolled = signal(false);
   let anchorY = 0;
   let lastY = 0;
   let toTop: ((animated: boolean) => void) | undefined;
   function onScroll(e: ScrollEvent) {
     const cur = Math.max(0, e.offset.y);
+    scrolled.set(cur > 16);
     if (cur < 44) {
       collapsed.set(false);
       anchorY = cur;
@@ -37,11 +38,12 @@ export function createHomeScroll() {
   }
   function scrollToTop() {
     collapsed.set(false);
+    scrolled.set(false);
     anchorY = 0;
     lastY = 0;
     toTop?.(!reduceMotion());
   }
-  return { y, collapsed, onScroll, reset, bindList, bindScroll, scrollToTop };
+  return { y, collapsed, scrolled, onScroll, reset, bindList, bindScroll, scrollToTop };
 }
 
 /** Coarse scroll reporting keeps JS overhead negligible while staying responsive to flicks. */

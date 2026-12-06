@@ -4,7 +4,7 @@ import { Button, createPullRefresh, RefreshIndicator, refreshIndicator } from ".
 import type { Core } from "haiku/native";
 import type { PluginSnapshot } from "../../state/plugins";
 import { useSource, createHome } from "../../state/home";
-import { usePlayingKey } from "../../state/playback";
+import { usePlaybackHead } from "../../state/playback";
 import { playlistAccent } from "../../ui/theme";
 import { hexToOklch, oklch } from "../../ui/theme/palette";
 import type { MobileCard } from "../tabs";
@@ -31,7 +31,7 @@ export function DiscoverPage(props: {
   const home = createHome(props, shelves => editorialSectionRows(shelves).length, () => list?.scrollToOffset({ offset: 0, animated: false }), { retainOnRefresh: true, source: props.source });
   const sections = createEditorialSections(() => home.current()?.shelves ?? []);
   const width = signal(0), heroCover = signal<string | undefined>(undefined);
-  const playing = usePlayingKey(props.core);
+  const playback = usePlaybackHead(props.core);
   const source = () => home.state.available().find(s => s.id === home.state.selected());
   const refresh = createPullRefresh(() => props.active && source()?.caps.includes("home") ? source()?.id : undefined, home.loading, home.refresh);
 
@@ -46,7 +46,7 @@ export function DiscoverPage(props: {
 
   function shelf(section: () => EditorialSection) {
     return <DiscoverShelf section={section()} first={section() === sections.rows()[0]} width={width()}
-      core={props.core} playingKey={playing()} fallbackCover={home.current()?.fallbackCover}
+      core={props.core} playingKey={playback().key} isPlaying={playback().playing} fallbackCover={home.current()?.fallbackCover}
       open={props.open} onHeroCover={heroCover.set} />;
   }
   return <View class="flex-1 bg-background">
