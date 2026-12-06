@@ -1,0 +1,49 @@
+name: Windows MSIX
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ci/windows-package
+
+jobs:
+  msix:
+    name: Package the Windows MSIX
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install NSH
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = 'v0.8.1'
+          irm https://nsh.dev/install.ps1 | iex
+          Add-Content $env:GITHUB_PATH "$env:LOCALAPPDATA\nsh\bin"
+
+      - name: Write the signing certificate
+        shell: pwsh
+        env:
+          HAIKU_MSIX_PFX_B64: ${{ secrets.HAIKU_MSIX_PFX_B64 }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'haiku.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:HAIKU_MSIX_PFX_B64))
+          "HAIKU_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Package
+        shell: pwsh
+        env:
+          NSH_WINDOWS_CERT_PASSWORD: ${{ secrets.HAIKU_MSIX_CERT_PASSWORD }}
+        run: nsh package --target windows --format msix --sign $env:HAIKU_PFX -o .nsh/out
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: haiku-windows-msix
+          path: |
+            .nsh/out/**/*.msix
+            certs/haiku.cer
+          if-no-files-found: error
