@@ -1,4 +1,5 @@
 //! Haiku store domain boundary.
+pub mod audiobooks;
 pub mod collections;
 mod data_root;
 pub mod playlist_core;

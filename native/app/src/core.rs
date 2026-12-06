@@ -88,6 +88,13 @@ impl Core {
     }
 }
 
+/// Tracks an explicitly launched audiobook queue so chapters without `album.id` still save progress.
+pub(crate) struct ActiveAudiobook {
+    pub(crate) reference: String,
+    pub(crate) track_keys: std::collections::HashSet<String>,
+    pub(crate) base_index: u32,
+}
+
 /// Engine-thread adapter; its position/buffer signals are for Rust components only.
 pub struct CoreBridge {
     pub(crate) lyrics: Arc<haiku_lyrics::service::Service>,
@@ -98,6 +105,9 @@ pub struct CoreBridge {
     pub(crate) artwork_root: std::path::PathBuf,
     pub(crate) controller: Controller,
     pub(crate) collections: haiku_store::collections::Collections,
+    pub(crate) audiobooks: haiku_store::audiobooks::Audiobooks,
+    pub(crate) audiobooks_rev: tokio::sync::watch::Sender<u64>,
+    pub(crate) active_audiobook: Arc<std::sync::Mutex<Option<ActiveAudiobook>>>,
     pub(crate) history: haiku_store::history::History,
     pub(crate) stats: haiku_store::stats::Stats,
     pub(crate) logs: haiku_store::logs::Logs,
@@ -120,6 +130,9 @@ impl CoreBridge {
         listeners: Listeners,
         settings: haiku_store::settings::Settings,
         collections: haiku_store::collections::Collections,
+        audiobooks: haiku_store::audiobooks::Audiobooks,
+        audiobooks_rev: tokio::sync::watch::Sender<u64>,
+        active_audiobook: Arc<std::sync::Mutex<Option<ActiveAudiobook>>>,
         history: haiku_store::history::History,
         stats: haiku_store::stats::Stats,
         logs: haiku_store::logs::Logs,
@@ -190,11 +203,13 @@ impl CoreBridge {
         let settings = owner.run(|| signal(settings));
         let collections_revision = owner.run(|| signal(collections.revision()));
         let exit_store = collections.clone();
+        let exit_audiobooks = audiobooks.clone();
         let exit_history = history.clone();
         let exit_stats = stats.clone();
         let exit = crate::exit::register(move || {
             exit_stats.flush()?;
             exit_history.flush()?;
+            exit_audiobooks.flush()?;
             exit_store.flush()
         });
         crate::platform::install_exit_hook();
@@ -216,6 +231,9 @@ impl CoreBridge {
             _root: root,
             _exit: exit,
             collections,
+            audiobooks,
+            audiobooks_rev,
+            active_audiobook,
             history,
             stats,
             logs,
@@ -237,6 +255,7 @@ impl Drop for CoreBridge {
         if let Err(e) = self.collections.flush() {
             log::error!("Collections exit flush: {e}");
         }
+        let _ = self.audiobooks.flush();
         let _ = self.history.flush();
         let _ = self.stats.flush();
         self.controller.shutdown();
@@ -255,6 +274,7 @@ pub struct Core {
     lyrics: Instance<crate::lyrics::LyricsService>,
     activity: Instance<crate::activity::ActivityService>,
     collections: Instance<crate::collections::CollectionsService>,
+    audiobooks: Instance<crate::audiobooks::AudiobooksService>,
     plugins: Instance<crate::plugins::PluginService>,
     player: Instance<PlayerService>,
     settings: Instance<crate::settings::SettingsService>,
@@ -286,7 +306,7 @@ impl Core {
             });
         global::<Option<DataRoot>>().set(Some(selected.clone()));
         let root = selected.path.clone();
-        let (controller, audio, library, settings, plugins, collections, history, stats, logs, downloads) =
+        let (controller, audio, library, settings, plugins, collections, audiobooks, audiobooks_rev, active_audiobook, history, stats, logs, downloads) =
             background(async move {
                 std::fs::create_dir_all(&root)
                     .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
@@ -314,6 +334,10 @@ impl Core {
                 )?;
                 let collections = haiku_store::collections::Collections::open(&root)
                     .map_err(|e| Error::new(ErrorCode::Io, e))?;
+                let audiobooks = haiku_store::audiobooks::Audiobooks::open(&root)
+                    .map_err(|e| Error::new(ErrorCode::Io, e))?;
+                let (audiobooks_rev, _) = tokio::sync::watch::channel(audiobooks.revision());
+                let active_audiobook = Arc::new(std::sync::Mutex::new(None::<ActiveAudiobook>));
                 let history = haiku_store::history::History::open(&root)
                     .map_err(|e| Error::new(ErrorCode::Io, e))?;
                 let stats = haiku_store::stats::Stats::open(&root)
@@ -322,6 +346,7 @@ impl Core {
                     .map_err(|e| Error::new(ErrorCode::Io, e))?;
                 for warning in [
                     settings.recovery_warning(),
+                    audiobooks.recovery(),
                     history.recovery(),
                     stats.recovery(),
                 ]
@@ -339,7 +364,13 @@ impl Core {
                     logs.notify("warning", "数据文件损坏，已备份原文件", Some(&warning));
                 }
                 let (h, s, l) = (history.clone(), stats.clone(), logs.clone());
+                let (ab, ab_tx, ab_active) = (
+                    audiobooks.clone(),
+                    audiobooks_rev.clone(),
+                    active_audiobook.clone(),
+                );
                 let seen = std::sync::Mutex::new((None::<(String, u64)>, None::<String>));
+                let last_book = std::sync::Mutex::new(None::<(String, String, f64, bool)>);
                 let fixture_second = std::sync::atomic::AtomicU64::new(u64::MAX);
                 controller.observe(move |state, progress, mono| {
                     let (epoch, offset) = haiku_store::stats::wall_time();
@@ -359,6 +390,63 @@ impl Core {
                             if seen.0.as_ref() != Some(&key) {
                                 h.record_track(track, epoch);
                                 seen.0 = Some(key);
+                            }
+                        }
+                    }
+                    if let Some(track) = &state.current {
+                        let paused_with_pos =
+                            state.status == Status::Paused && !state.buffering && progress.position > 0.0;
+                        if playing || paused_with_pos {
+                            let track_key = track.entity_ref().encode();
+                            let matched = {
+                                let guard = ab_active.lock().unwrap();
+                                guard.as_ref().and_then(|active| {
+                                    active.track_keys.contains(&track_key).then(|| {
+                                        let chapter = (state.index >= 0)
+                                            .then(|| active.base_index.saturating_add(state.index as u32));
+                                        (active.reference.clone(), chapter)
+                                    })
+                                })
+                            }
+                            .or_else(|| {
+                                track
+                                    .album
+                                    .as_ref()
+                                    .and_then(|a| a.id.as_deref())
+                                    .and_then(|album_id| ab.find_by_album(&track.source, album_id))
+                                    .map(|reference| (reference, None))
+                            });
+                            if let Some((reference, chapter)) = matched {
+                                let mut last = last_book.lock().unwrap();
+                                let should_save = match last.as_ref() {
+                                    Some((prev_ref, prev_track, prev_pos, prev_playing)) => {
+                                        prev_ref != &reference
+                                            || prev_track != &track_key
+                                            || (*prev_playing && !playing)
+                                            || (progress.position - *prev_pos).abs() >= 2.0
+                                    }
+                                    None => true,
+                                };
+                                if should_save {
+                                    let duration = if progress.duration.is_finite() && progress.duration > 0.0 {
+                                        Some(progress.duration)
+                                    } else {
+                                        track.duration
+                                    };
+                                    if ab.update_progress(
+                                        &reference,
+                                        haiku_store::audiobooks::AudiobookProgress {
+                                            track: track.clone(),
+                                            track_index: chapter,
+                                            position: progress.position,
+                                            duration,
+                                            updated_at: epoch.saturating_mul(1000),
+                                        },
+                                    ) {
+                                        ab_tx.send_replace(ab.revision());
+                                    }
+                                    *last = Some((reference, track_key, progress.position, playing));
+                                }
                             }
                         }
                     }
@@ -389,6 +477,9 @@ impl Core {
                     settings,
                     plugins,
                     collections,
+                    audiobooks,
+                    audiobooks_rev,
+                    active_audiobook,
                     history,
                     stats,
                     logs,
@@ -410,6 +501,9 @@ impl Core {
             listeners.clone(),
             settings.get(),
             collections,
+            audiobooks,
+            audiobooks_rev,
+            active_audiobook,
             history,
             stats,
             logs,
@@ -459,6 +553,7 @@ impl Core {
         let downloads = crate::downloads::DownloadService::new(downloads, settings.clone());
         let collections =
             crate::collections::CollectionsService::new(bridge.clone(), library.clone());
+        let audiobooks = crate::audiobooks::AudiobooksService::new(bridge.clone());
         let library = crate::library::LibraryService::new(library, bridge.clone());
         let activity = crate::activity::ActivityService::new(bridge.clone());
         let lyrics = bridge
@@ -479,6 +574,7 @@ impl Core {
             lyrics,
             activity,
             collections,
+            audiobooks,
             plugins,
             settings,
             library,
@@ -540,6 +636,11 @@ impl Core {
     pub fn collections(&self) -> Instance<crate::collections::CollectionsService> {
         self.collections.clone()
     }
+    /// Cross-plugin audiobook shelf with automatic chapter and timestamp bookmarks.
+    #[getter]
+    pub fn audiobooks(&self) -> Instance<crate::audiobooks::AudiobooksService> {
+        self.audiobooks.clone()
+    }
     /// Gist synchronization of the Loro collections document; credentials stay in Keychain.
     #[getter]
     pub fn sync(&self) -> Instance<crate::sync::SyncService> {
@@ -587,11 +688,13 @@ impl Core {
         crate::scrape::ScrapeService::close(this.with(|s| s.scrape.clone())).await?;
         let bridge = this.with(|s| s.player.with(|p| p.bridge.clone()));
         let store = bridge.collections.clone();
+        let audiobooks = bridge.audiobooks.clone();
         let history = bridge.history.clone();
         let stats = bridge.stats.clone();
         blocking(move || {
             stats.flush()?;
             history.flush()?;
+            audiobooks.flush()?;
             store.flush()
         })
         .await
@@ -804,11 +907,34 @@ impl PlayerService {
         tracks: Vec<JsonValue>,
         index: i32,
     ) -> Result<(), JsError> {
+        this.with(|p| {
+            *p.bridge.active_audiobook.lock().unwrap() = None;
+        });
         Self::send(
             this,
             Command::Play(decode(JsonValue::Array(tracks))?, index),
         )
         .await
+    }
+    /// Replace the queue for a saved audiobook and start directly at `position` seconds.
+    pub async fn play_audiobook(
+        this: Instance<Self>,
+        reference: String,
+        tracks: Vec<JsonValue>,
+        index: i32,
+        position: f64,
+        base_index: i32,
+    ) -> Result<(), JsError> {
+        let decoded: Vec<haiku_model::Track> = decode(JsonValue::Array(tracks))?;
+        let track_keys = decoded.iter().map(|t| t.entity_ref().encode()).collect();
+        this.with(|p| {
+            *p.bridge.active_audiobook.lock().unwrap() = Some(ActiveAudiobook {
+                reference,
+                track_keys,
+                base_index: base_index.max(0) as u32,
+            });
+        });
+        Self::send(this, Command::PlayAt(decoded, index, position)).await
     }
     /// Pause if playing/loading; otherwise resume.
     pub async fn toggle(this: Instance<Self>) -> Result<(), JsError> {
@@ -859,11 +985,15 @@ impl PlayerService {
         this: Instance<Self>,
         tracks: Vec<JsonValue>,
     ) -> Result<(), JsError> {
-        Self::send(
-            this,
-            Command::ReplaceAfterCurrent(decode(JsonValue::Array(tracks))?),
-        )
-        .await
+        let decoded: Vec<haiku_model::Track> = decode(JsonValue::Array(tracks))?;
+        this.with(|p| {
+            if let Some(active) = p.bridge.active_audiobook.lock().unwrap().as_mut() {
+                for track in &decoded {
+                    active.track_keys.insert(track.entity_ref().encode());
+                }
+            }
+        });
+        Self::send(this, Command::ReplaceAfterCurrent(decoded)).await
     }
     /// Remove a queue position; removing the current entry starts its successor.
     pub async fn remove(this: Instance<Self>, index: i32) -> Result<(), JsError> {

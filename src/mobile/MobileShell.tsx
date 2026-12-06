@@ -29,9 +29,11 @@ import type { PluginSnapshot } from "../state/plugins";
 import { errorMessage, toast } from "../state/toasts";
 import { SourcePicker } from "./ui/SourcePicker";
 import { CategoriesPage, CategoryPage } from "./pages/CategoriesPage";
+import { AudiobooksPage } from "./pages/AudiobooksPage";
 import { FavoritesPage, LocalDetailPage } from "./pages/FavoritesPage";
 
 const AwakeView = nativeComponent("haiku.AwakeView", { props: [] });
+const HighRefreshView = nativeComponent("haiku.HighRefreshView", { props: [] });
 
 function MobileTransport(props: {
   core: Core; queueOpen: import("nsh").Signal<boolean>; hideBar: boolean; keepAwake: boolean;
@@ -92,11 +94,20 @@ function SubSwitcher(p: {
       extrapolate: "clamp",
     });
   });
-  const indicatorScaleX = computed(() => p.progress.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [1, 1.75, 1],
-    extrapolate: "clamp",
-  }));
+  const indicatorScaleX = computed(() => {
+    const max = Math.max(1, p.items.length - 1);
+    const inputRange: number[] = [];
+    const outputRange: number[] = [];
+    for (let i = 0; i <= max * 2; i++) {
+      inputRange.push(i * 0.5);
+      outputRange.push(i % 2 === 0 ? 1 : 1.75);
+    }
+    return p.progress.interpolate({
+      inputRange,
+      outputRange,
+      extrapolate: "clamp",
+    });
+  });
 
   function recordFrame(index: number, x: number, w: number) {
     const prev = frames();
@@ -148,21 +159,23 @@ function SubSwitcher(p: {
 }
 
 function createSubPager(
+  count: number,
   page: () => number,
   width: () => number,
   onSelect: (next: number) => void,
   onReveal: () => void,
 ) {
+  const maxPage = Math.max(1, count - 1);
   const baseX = createAnimatedValue(0);
   const dragX = createAnimatedValue(0);
   const rawX = baseX.add(dragX);
   const translateX = computed(() => {
     const w = Math.max(1, width());
-    return rawX.interpolate({ inputRange: [-w, 0], outputRange: [-w, 0], extrapolate: "clamp" });
+    return rawX.interpolate({ inputRange: [-maxPage * w, 0], outputRange: [-maxPage * w, 0], extrapolate: "clamp" });
   });
   const progress = computed(() => {
     const w = Math.max(1, width());
-    return translateX().interpolate({ inputRange: [-w, 0], outputRange: [1, 0], extrapolate: "clamp" });
+    return translateX().interpolate({ inputRange: [-maxPage * w, 0], outputRange: [maxPage, 0], extrapolate: "clamp" });
   });
 
   function goTo(next: number, animated = true) {
@@ -179,13 +192,13 @@ function createSubPager(
   function onPanEnd(e: PanEvent) {
     const w = Math.max(1, width());
     const start = page();
-    const cur = Math.max(-w, Math.min(0, -start * w + e.translation.x));
+    const cur = Math.max(-maxPage * w, Math.min(0, -start * w + e.translation.x));
     baseX.set(cur);
     dragX.set(0);
     let next = start;
     if (!e.cancelled) {
-      if (start === 0 && (e.translation.x < -w * 0.25 || e.velocity.x < -420)) next = 1;
-      else if (start === 1 && (e.translation.x > w * 0.25 || e.velocity.x > 420)) next = 0;
+      if (start < maxPage && (e.translation.x < -w * 0.25 || e.velocity.x < -420)) next = start + 1;
+      else if (start > 0 && (e.translation.x > w * 0.25 || e.velocity.x > 420)) next = start - 1;
     }
     if (reduceMotion()) baseX.set(-next * w);
     else void baseX.spring(-next * w, { stiffness: 380, damping: 34, mass: 1 });
@@ -201,11 +214,14 @@ function createSubPager(
     progress,
     goTo,
     // Fail quickly on vertical movement so inner pull-to-refresh is never cancelled by diagonal thumb drift.
-    panActivation: () => ({
-      activeOffsetX: 18,
-      failOffsetY: 8,
-      direction: (page() === 0 ? "left" : "right") as "left" | "right",
-    }),
+    panActivation: () => {
+      const current = page();
+      return {
+        activeOffsetX: 18,
+        failOffsetY: 8,
+        ...(current === 0 ? { direction: "left" as const } : current === maxPage ? { direction: "right" as const } : {}),
+      };
+    },
     onPanStart,
     onPanEnd,
   };
@@ -227,23 +243,25 @@ function Home(p: {
 
   const sources = useSource(p, undefined, "homeSourceId");
   const current = () => sources.available().find(s => s.id === sources.selected());
-  // Five retained scroll owners: 0=推荐, 1=分类, 2=歌单, 3=收藏, 4=我的.
-  const scrolls = Array.from({ length: 5 }, () => createHomeScroll());
-  const activeSlot = () => tab() === 0 ? discoverSub() : tab() === 1 ? 2 + librarySub() : 4;
+  // Six retained scroll owners: 0=推荐, 1=分类, 2=歌单, 3=有声书, 4=收藏, 5=我的.
+  const scrolls = Array.from({ length: 6 }, () => createHomeScroll());
+  const activeSlot = () => tab() === 0 ? discoverSub() : tab() === 1 ? 2 + librarySub() : 5;
   const active = (slot: number) => p.active && activeSlot() === slot;
   const selectedScroll = () => scrolls[activeSlot()];
 
   const discoverPager = createSubPager(
+    2,
     discoverSub,
     pagerWidth,
     next => { markMounted(next); discoverSub.set(next); scrolls[next].reset(); },
     () => markMounted(1),
   );
   const libraryPager = createSubPager(
+    3,
     librarySub,
     pagerWidth,
     next => { markMounted(2 + next); librarySub.set(next); scrolls[2 + next].reset(); },
-    () => { markMounted(2); markMounted(3); },
+    () => { markMounted(2); markMounted(3); markMounted(4); },
   );
 
   function switchTab(next: number) {
@@ -314,12 +332,12 @@ function Home(p: {
         </View>
       </View>
     </View>
-    <If when={isMounted(2) || isMounted(3)}>
+    <If when={isMounted(2) || isMounted(3) || isMounted(4)}>
       <View class={tab() === 1 ? "flex-1 overflow-hidden" : "hidden"}
         pan={{ x: libraryPager.dragX }} panActivation={libraryPager.panActivation()}
         onPanStart={libraryPager.onPanStart} onPanEnd={libraryPager.onPanEnd}>
         <View class="flex-1 flex-row items-stretch"
-          style={{ width: pagerWidth() * 2, transform: [{ translateX: libraryPager.translateX() }] }}>
+          style={{ width: pagerWidth() * 3, transform: [{ translateX: libraryPager.translateX() }] }}>
           <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
             <If when={isMounted(2)}>
               <PlaylistsPage scroll={scrolls[2]} core={p.core} snapshot={p.snapshot} sourceId={sources.selected()} active={active(2)} bottomInset={p.bottom} open={p.push} />
@@ -327,24 +345,29 @@ function Home(p: {
           </View>
           <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
             <If when={isMounted(3)}>
-              <FavoritesPage scroll={scrolls[3]} core={p.core} bottom={p.bottom} creating={creatingPlaylist} push={p.push} />
+              <AudiobooksPage scroll={scrolls[3]} core={p.core} snapshot={p.snapshot} active={active(3)} bottomInset={p.bottom} open={p.push} />
+            </If>
+          </View>
+          <View class="h-full shrink-0 overflow-hidden" style={{ width: pagerWidth() }}>
+            <If when={isMounted(4)}>
+              <FavoritesPage scroll={scrolls[4]} core={p.core} bottom={p.bottom} creating={creatingPlaylist} push={p.push} />
             </If>
           </View>
         </View>
       </View>
     </If>
-    <If when={isMounted(4)}>
-      <View class={tab() === 2 ? "flex-1" : "hidden"}><MePage {...p.settingsContext} homeScroll={scrolls[4]} /></View>
+    <If when={isMounted(5)}>
+      <View class={tab() === 2 ? "flex-1" : "hidden"}><MePage {...p.settingsContext} homeScroll={scrolls[5]} active={active(5)} /></View>
     </If>
 
     <ScrollBackplate scroll={selectedScroll().y} height={homeHeaderHeight()} />
     <View class="absolute inset-x-0 flex-row items-center justify-between px-(--mobile-page-inset)"
       style={{ top: safeArea().top, height: 52, pointerEvents: "box-none" }}>
       <If when={tab() === 0}><SubSwitcher items={["推荐", "分类"]} selected={discoverSub()} progress={discoverPager.progress()} select={switchDiscover} /></If>
-      <If when={tab() === 1}><SubSwitcher items={["歌单", "收藏"]} selected={librarySub()} progress={libraryPager.progress()} select={switchLibrary} /></If>
+      <If when={tab() === 1}><SubSwitcher items={["歌单", "听书", "收藏"]} selected={librarySub()} progress={libraryPager.progress()} select={switchLibrary} /></If>
       <If when={tab() === 2}><Text role="header" class="text-[22px] font-bold text-foreground">我的</Text></If>
       <If when={showSourcePicker()}>{sourceControl()}</If>
-      <If when={tab() === 1 && librarySub() === 1}>
+      <If when={tab() === 1 && librarySub() === 2}>
         <Button accessibilityLabel="新建本地歌单" onPress={() => creatingPlaylist.set(true)}
           class={`h-8 px-3 rounded-full flex-row items-center gap-1 active:opacity-60 ${focus}`}
           style={headerPillStyle()}>
@@ -421,7 +444,7 @@ export function MobileShell() {
   };
   // Hide the occluded navigation stack while NowPlayingPage covers the screen so hidden Home
   // backdrop blur listeners stop recording and blurring the window behind the lyrics view.
-  return <View class="flex-1 bg-background"><View class="flex-1" style={{ visibility: playerCovered() ? "hidden" : "visible" }}><NavStack state={stack} class="flex-1">{(route, index) => {
+  return <View class="flex-1 bg-background"><If when={platform.os === "android"}><HighRefreshView class="absolute size-px pointer-events-none" /></If><View class="flex-1" style={{ visibility: playerCovered() ? "hidden" : "visible" }}><NavStack state={stack} class="flex-1">{(route, index) => {
     const active = () => index() === stack.routes().length - 1;
     if (route.kind === "setting") return <SettingsScreen {...subContext} route={route} statusBar={statusBar()} />;
     if (route.kind === "detail") return <PlaceholderPage title={route.title} message="当前来源未提供详情" cover={route.cover} statusBar={statusBar()} bottom={subBottom()} back={back} />;

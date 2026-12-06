@@ -36,12 +36,13 @@ export function CardShelf(props: {
 }) {
   const isArtists = () => props.kind === "artists";
   const showTitle = () => props.kind !== "toplists";
+  const hasSub = () => showTitle() && !isArtists() && props.cards.some(card => !!cardSubtext(card));
   const size = () => isArtists() ? ARTIST_SIZE : COVER_SIZE;
   const playable = (card: ShelfCard) => !!props.play && !isArtists() && !!card.reference;
 
   return <List horizontal scrollbar={false} each={props.cards} keyExtractor={item => JSON.stringify(item.reference ?? item.title)}
     estimatedItemSize={size() + CARD_GAP} class="shrink-0"
-    style={{ height: size() + (showTitle() ? 60 : 12) }}
+    style={{ height: size() + (showTitle() ? (hasSub() ? 48 : 32) : 12) }}
     contentStyle={{ paddingLeft: token("mobile-page-inset"), paddingRight: token("mobile-page-inset"), paddingTop: 4, gap: CARD_GAP }}>
     {card => {
       const sub = () => cardSubtext(card());
@@ -57,12 +58,12 @@ export function CardShelf(props: {
           </View>
           <If when={showTitle()}>
             <View class={isArtists() ? "items-center px-1" : "gap-0.5 px-0.5"}>
-              <Text class={`font-semibold text-foreground ${isArtists() ? "text-center" : ""}`}
-                style={{ fontSize: 13, lineHeight: 17, numberOfLines: isArtists() ? 1 : 2, textOverflow: "ellipsis" }}>
+              <Text class={`text-muted-foreground ${isArtists() ? "text-center" : ""}`}
+                style={{ fontSize: 12, lineHeight: 16, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {card().title}
               </Text>
               <If when={!isArtists() && !!sub()}>
-                <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 14, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                <Text class="text-muted-foreground opacity-80" style={{ fontSize: 11, lineHeight: 14, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {sub()}
                 </Text>
               </If>

@@ -12,6 +12,7 @@ mod download_service;
 mod downloads;
 mod scrape;
 mod activity;
+mod audiobooks;
 mod library;
 mod lyrics_view;
 mod lyrics;
