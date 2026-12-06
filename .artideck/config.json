@@ -36,6 +36,11 @@
       "modules": [
         "playback"
       ]
+    },
+    "artboard/audiobooks-row-redesign": {
+      "disciplines": [
+        "ui"
+      ]
     }
   },
   "space": "personal",

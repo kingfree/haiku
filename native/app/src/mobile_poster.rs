@@ -35,6 +35,9 @@ pub(crate) struct CoverTextures {
     /// Exact edge stops held behind the cover's top/bottom dissolve zones.
     pub(crate) cover_top: RgbaColor,
     pub(crate) cover_bottom: RgbaColor,
+    /// Endpoints of the full-height linear OKLab wash on the lyrics page.
+    pub(crate) lyrics_top: RgbaColor,
+    pub(crate) lyrics_bottom: RgbaColor,
 }
 
 impl CoverTextures {
@@ -49,6 +52,8 @@ impl CoverTextures {
             lyrics: ramp_texture(lyrics_top, lyrics_bottom, |t| t),
             cover_top: ramp.cover_top,
             cover_bottom: ramp.cover_bottom,
+            lyrics_top,
+            lyrics_bottom,
         }
     }
 }
@@ -189,6 +194,33 @@ pub fn NowPlayingBackdrop(props: NowPlayingBackdropProps) -> impl IntoElement {
         .absolute()
         .inset_0()
         .on_layout(move |b: &Bounds<Points>| bounds.set((b.size.width.0, b.size.height.0)))
+        .child(when(
+            move || textures.with(Option::is_none),
+            move || {
+                view()
+                    .absolute()
+                    .inset_0()
+                    .bg_linear_to_b()
+                    .gradient_from(move || {
+                        theme()
+                            .color(if props.lyrics.get() {
+                                "mobile-player-lyric-surface"
+                            } else {
+                                "mobile-player-shade-top"
+                            })
+                            .unwrap()
+                    })
+                    .gradient_to(move || {
+                        theme()
+                            .color(if props.lyrics.get() {
+                                "mobile-player-lyric-surface"
+                            } else {
+                                "mobile-player-shade-bottom"
+                            })
+                            .unwrap()
+                    })
+            },
+        ))
         .child(when(
             move || textures.with(Option::is_some),
             move || {

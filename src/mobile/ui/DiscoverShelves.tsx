@@ -5,6 +5,7 @@ import {
   playableEntryType, playFeedTrack, playHomeEntry,
   type FeedItem, type HomeEntry,
 } from "../../state/home";
+import { trackKey } from "../../state/playback";
 import { focus } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { MobileCard } from "../tabs";
@@ -49,7 +50,7 @@ const actions = new WeakMap<object, ReturnType<typeof createAction>>();
 /** Renders one source shelf or one recycled editorial waterfall row with its own action feedback. */
 export function DiscoverShelf(props: {
   section: EditorialSection; first: boolean; width: number; core: Core; fallbackCover?: string;
-  playingKey: string; open: (item: MobileCard) => void;
+  playingKey: string; isPlaying: boolean; open: (item: MobileCard) => void;
   onHeroCover?: (cover: string | undefined) => void;
 }) {
   const action = computed(() => {
@@ -105,9 +106,16 @@ export function DiscoverShelf(props: {
         onActiveCover={props.first ? props.onHeroCover : undefined} />
     </If>
     <If when={!props.section.feed && props.section.kind === "tracks"}>
-      <DiscoverTracks tracks={props.section.items} width={props.width} playingKey={props.playingKey} busy={action().busy()}
-        variant={props.section.trackVariant}
-        play={index => void action().run(() => props.core.player.play(props.section.items, index))} />
+      <DiscoverTracks tracks={props.section.items} width={props.width} playingKey={props.playingKey} isPlaying={props.isPlaying}
+        busy={action().busy()} variant={props.section.trackVariant}
+        play={index => {
+          const track = props.section.items[index];
+          if (track && props.playingKey === trackKey(track)) {
+            void action().run(() => props.core.player.toggle());
+            return;
+          }
+          void action().run(() => props.core.player.play(props.section.items, index));
+        }} />
     </If>
     <If when={!props.section.feed && props.section.kind !== "tracks" && props.section.kind !== "entries"}>
       <CardShelf kind={props.section.kind} cards={props.section.items} busy={action().busy()} open={openCard} play={playCard} />

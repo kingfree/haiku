@@ -9,14 +9,14 @@ import { Button } from "./Controls";
 /** The sheet owns the modal surface and handle. A queue can supply its own virtualized scroll area. */
 export function Sheet(p: {
   open: boolean; title: string; customHeading?: boolean; note?: string; close: () => void; children: JSX.Element;
-  list?: boolean; bleed?: boolean; trailing?: JSX.Element; fixedDetent?: SheetDetent;
+  list?: boolean; bleed?: boolean; trailing?: JSX.Element; fixedDetent?: SheetDetent; detents?: SheetDetent[];
   hideCancel?: boolean; surfaceColor?: string;
 }) {
   const title = () => <Text role="header" class="font-semibold text-foreground" style={{ fontSize: 15, numberOfLines: 1, textOverflow: "ellipsis" }}>{p.title}</Text>;
   // Anchored menus measure layout coordinates. A single detent lays the panel out at its visible height.
   const handle = "absolute top-2.5 left-1/2 -ml-[18px] z-10 h-1 w-9 rounded-full bg-border";
   return <BaseSheet side="bottom" open={p.open} onOpenChange={e => { if (!e.open) p.close(); }} closeOnSwipe
-    detents={p.fixedDetent ? [p.fixedDetent] : ["medium", "large"]}
+    detents={p.fixedDetent ? [p.fixedDetent] : p.detents ?? ["medium", "large"]}
     grabber={!p.fixedDetent} grabberClass={handle} grabberAccessibilityLabel="调整面板高度"
     popupClass="rounded-t-(--mobile-sheet-radius) bg-mobile-group-surface overflow-hidden"
     popupStyle={p.surfaceColor ? { backgroundColor: p.surfaceColor } : undefined}
@@ -32,9 +32,11 @@ export function Sheet(p: {
         <If when={!p.hideCancel}><Button title="取消" variant="secondary" onPress={p.close} /></If>
       </View>
     </Scroll>}><View class={p.bleed ? "flex-1" : "flex-1 px-5"} style={{ paddingBottom: safeArea().bottom + 16 }}>
-      <View class={`shrink-0 flex-row items-center justify-between gap-3 ${p.bleed ? "mx-5 h-16" : "h-12"}`}>
-        <View class="flex-1 min-w-0">{title()}</View>{p.trailing}
-      </View>
+      <If when={!p.customHeading}>
+        <View class={`shrink-0 flex-row items-center justify-between gap-3 ${p.bleed ? "mx-5 h-16" : "h-12"}`}>
+          <View class="flex-1 min-w-0">{title()}</View>{p.trailing}
+        </View>
+      </If>
       {p.children}</View></If>
     <If when={p.open}><ToastOutlet mobile /></If>
   </BaseSheet>;

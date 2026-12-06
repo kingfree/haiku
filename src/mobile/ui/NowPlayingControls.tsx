@@ -25,7 +25,7 @@ const button = `min-w-(--mobile-touch-target) min-h-(--mobile-player-header) ite
 /** The cover transport and floating lyrics control use the same playback and buffering state. */
 export function PlayButton(p: { player: MobilePlayback; compact?: boolean }) {
   const { playing, buffering, core, command } = p.player;
-  const glyphTint = () => token(p.compact ? "mobile-player-lyric-surface" : "mobile-player-shade-bottom");
+  const glyphTint = () => token(p.compact ? "mobile-player-lyric-on-ink" : "mobile-player-on-ink");
   return <Button class={button} accessibilityLabel={playing() || buffering() ? "暂停" : "播放"} onPress={() => void command(core.player.toggle())}>
     <View class={`rounded-full items-center justify-center ${p.compact ? "bg-mobile-player-lyric-ink size-(--mobile-player-lyric-play-size)" : `bg-mobile-player-transport-ink ${windowSize().height <= 700 ? "size-14" : "size-(--mobile-player-play-size)"}`}`}>
       <If when={buffering()} else={<Image src={playing() ? pause : play}
@@ -38,12 +38,12 @@ export function PlayButton(p: { player: MobilePlayback; compact?: boolean }) {
 }
 
 /** The cover page owns seeking, playback order and queue navigation. */
-export function NowPlayingControls(props: { player: MobilePlayback }) {
+export function NowPlayingControls(props: { player: MobilePlayback; active?: boolean }) {
   const { mode, core, command, queueOpen } = props.player;
   return <View class="shrink-0 px-(--mobile-player-inset)" style={{ paddingBottom: safeArea().bottom + Math.max(10, Math.min(32, windowSize().height * 0.035)) }}>
     {/* The seek bar consumes its raw touch stream while the responder keeps the pager from intercepting the drag. */}
     <View onStartShouldSetResponder={() => true} onResponderGrant={() => true} onResponderTerminationRequest={() => false}>
-      <NowPlayingSeekBar />
+      <NowPlayingSeekBar active={props.active ?? true} />
     </View>
     <View class="flex-row items-center justify-between -mx-2" style={{ marginTop: Math.max(10, Math.min(23, windowSize().height * 0.024)) }}>
       <Button class={button} accessibilityLabel={`播放模式，当前${modes[mode()].label}`} onPress={() => void command(core.player.setMode(modes[mode()].next))}>

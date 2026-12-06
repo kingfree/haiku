@@ -15,7 +15,7 @@ const POSTER_HEIGHT = 196;
 const POSTER_GAP = 12;
 
 function AmbientTrackRow(p: {
-  track: HomeTrack; playing: boolean; disabled: boolean; divider: boolean; dark: boolean; onPlay: () => void;
+  track: HomeTrack; current: boolean; playing: boolean; disabled: boolean; divider: boolean; dark: boolean; onPlay: () => void;
 }) {
   const artist = () => artistCredit(p.track.artists);
   const badge = () => p.track.quality?.[0];
@@ -26,22 +26,16 @@ function AmbientTrackRow(p: {
         backgroundColor: p.dark ? "#ffffff12" : "#2118140f",
       }} />
     </If>
-    <Button accessibilityLabel={`播放${p.track.title}`} disabled={p.disabled}
+    <Button accessibilityLabel={p.playing ? `暂停${p.track.title}` : `播放${p.track.title}`} disabled={p.disabled}
       onPress={() => { Haptics.impact("light"); p.onPlay(); }}
       class={`flex-row items-center gap-3 active:opacity-65 disabled:opacity-40 ${focus}`}
       style={{ height: ROW_HEIGHT }}>
       <View class="size-12 shrink-0 rounded-[12px] overflow-hidden"
         style={{ borderWidth: 1 / pixelRatio(), borderColor: p.dark ? "#ffffff1a" : "#21181412" }}>
         <ShelfCover src={p.track.cover} class="size-12 rounded-[12px]" />
-        <If when={p.playing}>
-          <View class="absolute inset-0 rounded-[12px] items-center justify-center pointer-events-none"
-            style={{ backgroundColor: "#0000005c" }}>
-            <Icon name="nowPlaying" class="size-4" color="cover-foreground" />
-          </View>
-        </If>
       </View>
       <View class="flex-1 min-w-0 gap-1">
-        <Text class={p.playing ? "font-semibold text-primary" : "font-semibold text-foreground"}
+        <Text class={p.current ? "font-semibold text-primary" : "font-semibold text-foreground"}
           style={{ fontSize: 14.5, lineHeight: 19, numberOfLines: 1, textOverflow: "ellipsis" }}>
           {p.track.title}
         </Text>
@@ -58,7 +52,7 @@ function AmbientTrackRow(p: {
           borderWidth: p.playing ? 0 : 1 / pixelRatio(),
           borderColor: p.dark ? "#ffffff28" : "#21181416",
         }}>
-        <Icon name={p.playing ? "nowPlaying" : "play"}
+        <Icon name={p.playing ? "pause" : "play"}
           class="size-3.5"
           color={p.playing ? "primary-foreground" : "foreground"} />
       </View>
@@ -72,7 +66,7 @@ function AmbientTrackRow(p: {
  * Keeps scrolling items free of backdrop-filter blur passes to hold 60/120fps on Android.
  */
 export function DiscoverTracks(props: {
-  tracks: HomeTrack[]; width: number; playingKey: string; busy: boolean;
+  tracks: HomeTrack[]; width: number; playingKey: string; isPlaying: boolean; busy: boolean;
   variant?: "ambient" | "poster";
   play: (index: number) => void;
 }) {
@@ -100,8 +94,9 @@ export function DiscoverTracks(props: {
               }}>
               <Each of={slice()}>{(track, index) => {
                 const key = computed(() => trackKey(track()));
+                const current = () => props.playingKey === key();
                 return <AmbientTrackRow track={track()} divider={index() > 0} dark={dark()}
-                  playing={props.playingKey === key()} disabled={props.busy}
+                  current={current()} playing={current() && props.isPlaying} disabled={props.busy}
                   onPlay={() => props.play(start() + index())} />;
               }}</Each>
             </View>;
@@ -115,7 +110,7 @@ export function DiscoverTracks(props: {
         estimatedItemSize={POSTER_WIDTH + POSTER_GAP}
         contentStyle={{ gap: POSTER_GAP, paddingLeft: token("mobile-page-inset"), paddingRight: token("mobile-page-inset"), paddingTop: 2, paddingBottom: 10 }}>
         {(track, index) => {
-          const playing = () => props.playingKey === trackKey(track());
+          const playing = () => props.playingKey === trackKey(track()) && props.isPlaying;
           const badge = () => track().quality?.[0];
           return <View class="relative shrink-0 rounded-[18px]"
             style={{ width: POSTER_WIDTH, height: POSTER_HEIGHT, ...coverElevation() }}>
@@ -128,13 +123,12 @@ export function DiscoverTracks(props: {
               <View class="absolute inset-0 rounded-[18px] pointer-events-none"
                 style={{ borderWidth: 1, borderColor: token("mobile-hero-edge") }} />
             </View>
-            <Button accessibilityLabel={`播放${track().title}`} disabled={props.busy}
+            <Button accessibilityLabel={playing() ? `暂停${track().title}` : `播放${track().title}`} disabled={props.busy}
               onPress={() => { Haptics.impact("light"); props.play(index()); }}
               class={`absolute inset-0 items-start justify-between p-3 active:opacity-75 disabled:opacity-40 ${focus}`}>
               <View class="flex-row items-center gap-1">
                 <If when={playing()}>
-                  <View class="h-[22px] px-2 rounded-full bg-primary flex-row items-center gap-1">
-                    <Icon name="nowPlaying" class="size-2.5" color="primary-foreground" />
+                  <View class="h-[22px] px-2 rounded-full bg-primary flex-row items-center">
                     <Text class="font-semibold text-primary-foreground" style={{ fontSize: 10, lineHeight: 12 }}>播放中</Text>
                   </View>
                 </If>
@@ -166,7 +160,7 @@ export function DiscoverTracks(props: {
                 borderWidth: 1 / pixelRatio(),
                 borderColor: playing() ? "#ffffff4d" : "#ffffff66",
               }}>
-              <Icon name={playing() ? "nowPlaying" : "play"}
+              <Icon name={playing() ? "pause" : "play"}
                 color={playing() ? "primary-foreground" : "cover-foreground"} class="size-3.5" />
             </View>
           </View>;

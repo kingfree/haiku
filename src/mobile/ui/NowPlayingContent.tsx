@@ -30,8 +30,8 @@ export function PlayerInfo(p: { info: ReturnType<typeof playerInfo>; lyrics?: bo
   </View>;
 }
 
-/** Rust owns the lyric clock, scrolling, seeking and word highlighting. */
+/** Rust owns the lyric clock, scrolling, seeking, edge fades, and word highlighting. */
 export function PlayerLyrics() {
-  return <View class="flex-1 min-h-0 px-(--mobile-player-inset)" style={{ maskImage: `linear-gradient(to bottom, ${token("transparent")}, ${token("mobile-player-ink")} 15%, ${token("mobile-player-ink")} 83%, ${token("transparent")})` }}>
+  return <View class="flex-1 min-h-0 overflow-hidden px-(--mobile-player-inset)">
     <NowPlayingLyrics mode="full" class="flex-1" /></View>;
 }

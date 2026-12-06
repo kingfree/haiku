@@ -36,7 +36,7 @@ export function FavoritesPage(p: { scroll: HomeScroll; core: Core; bottom: numbe
   const name = signal(""), localCreating = signal(false);
   const creating = () => p.creating ?? localCreating;
   const open = (id: string, title: string) => p.push({ kind: "local", id, title });
-  return <View class="flex-1"><List scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" each={items()} keyExtractor={c => c.id}
+  return <View class="flex-1"><List ref={p.scroll.bindList} scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" each={items()} keyExtractor={c => c.id}
     estimatedItemSize={token("mobile-local-row")} contentStyle={{ paddingTop: homeContentInset(), paddingBottom: p.bottom }}>
     {c => {
       const covers = computed(() => { mirror.revision(); return service.artwork(c().id, true); });

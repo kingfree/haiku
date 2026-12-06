@@ -19,7 +19,7 @@ export function CategoriesPage(p: { scroll: HomeScroll; core: Core; source?: { i
     for (let i = 0; i < group.items.length; i += 2) pairs.push({ title: i === 0 ? group.title : "", items: group.items.slice(i, i + 2) });
     return pairs;
   }));
-  return <List scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" each={supported() ? rows() : []} estimatedItemSize={token("mobile-category-row")} contentStyle={{ paddingBottom: p.bottom }}
+  return <List ref={p.scroll.bindList} scrollValue={p.scroll.y} onScroll={p.scroll.onScroll} scrollEventThrottle={homeScrollThrottle} class="flex-1" each={supported() ? rows() : []} estimatedItemSize={token("mobile-category-row")} contentStyle={{ paddingBottom: p.bottom }}
     header={<View style={{ paddingTop: homeContentInset() }}><If when={!supported()}><ListMessage title="当前来源不支持分类" note="可以在顶栏切换音乐来源" /></If>
       <If when={supported() && !!catalog.error()}><ListMessage title={String(catalog.error())} retry={catalog.refetch} /></If>
       <If when={supported() && !catalog.error() && !rows().length}><ListMessage title={catalog.loading() ? "正在加载分类…" : "此来源暂无分类"} /></If></View>}>

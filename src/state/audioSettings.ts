@@ -1,6 +1,7 @@
 import type { createSettings } from "./settings";
 import { signal } from "nsh";
-const presets = [
+/** Built-in equalizer presets shared by playback controls and summaries. */
+export const audioPresets = [
   { id: "flat", name: "平坦", gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
   { id: "pop", name: "流行", gains: [-1, 0, 2, 3, 2, 0, -1, -1, 1, 2] },
   { id: "rock", name: "摇滚", gains: [4, 3, 1, -1, -2, 0, 2, 3, 4, 4] },
@@ -24,7 +25,7 @@ export function audioSettings(props: { settings: ReturnType<typeof createSetting
   const name = signal("");
   const saving = signal(false);
   const deleting = signal<string | null>(null);
-  const allPresets = () => [...presets, ...e().customPresets];
+  const allPresets = () => [...audioPresets, ...e().customPresets];
   const currentPreset = () => e().customPresets.find((p) => p.id === e().presetId);
   const savePreset = () => {
     const trimmed = name().trim();

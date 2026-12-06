@@ -1,5 +1,5 @@
-import { computed, effect, List, pixelRatio, safeArea, signal, Text, token, View } from "nsh";
-import { Button as Pressable } from "nsh/base";
+import { computed, effect, List, pixelRatio, safeArea, signal, Text, token, View, windowSize, type SheetDetent, type Signal } from "nsh";
+import { Button as Pressable, Input } from "nsh/base";
 import type { Core } from "haiku/native";
 import { artistCredit, type HomeTrack } from "../../state/home";
 import { likedTracks, mirrorCollections } from "../../state/collections";
@@ -7,7 +7,7 @@ import { trackKey } from "../../state/playback";
 import { errorMessage, toast } from "../../state/toasts";
 import { focus } from "../../ui/Button";
 import { Icon, type IconName } from "../../ui/Icon";
-import { Button, Sheet, TextField } from "./kit";
+import { Sheet } from "./kit";
 import type { PlaylistDetailPalette } from "./detailPalette";
 import { ShelfCover } from "./ShelfCover";
 import { QualityBadge } from "./TrackRow";
@@ -78,26 +78,87 @@ export function DetailSong(p: {
   </View>;
 }
 
+/** Optional album-level collection flow enabling instant save-to-audiobook alongside local playlists. */
+export interface AlbumCollectTarget {
+  open: Signal<boolean>;
+  title: string;
+  cover?: string;
+  subtitle?: string;
+  isAudiobook: () => boolean;
+  toggleAudiobook: () => void;
+  resolveTracks: () => Promise<HomeTrack[]>;
+}
+
 /** Local destinations are editable collections across all sources, including newly created ones. */
-export function TrackMenus(p: { actions: Actions; palette?: PlaylistDetailPalette; remove?: (track: HomeTrack) => void; queue: () => void }) {
+export function TrackMenus(p: {
+  actions: Actions;
+  palette?: PlaylistDetailPalette;
+  albumCollect?: AlbumCollectTarget;
+  remove?: (track: HomeTrack) => void;
+  queue: () => void;
+}) {
   const a = p.actions, core = a.core, collections = mirrorCollections(core);
   const users = computed(() => collections.collections().filter(c => c.kind === "user"));
-  const name = signal(""), creating = signal(false);
-  // Keep the last opened track mounted during the sheet's exit slide so content never blanks out mid-close.
+  const name = signal(""), creating = signal(false), savingBusy = signal(false);
+  // Keep the last opened track and pending batch mounted during exit slides so content never blanks out mid-close.
   const shown = signal<HomeTrack | undefined>(undefined);
+  const shownSaving = signal<HomeTrack[]>([]);
   effect(() => { const current = a.track(); if (current) shown.set(current); });
+  effect(() => { const batch = a.saving(); if (batch.length) shownSaving.set(batch); });
+  const isAlbumCollect = () => !!p.albumCollect?.open();
+  const saveOpen = () => a.saving().length > 0 || isAlbumCollect();
   const close = () => a.track.set(undefined);
+  const closeSaving = () => {
+    a.saving.set([]);
+    p.albumCollect?.open.set(false);
+    creating.set(false);
+  };
   function act(work: (track: HomeTrack) => unknown, title: string) {
     const track = a.track();
     if (!track) return;
     close(); void a.run(() => work(track), title);
   }
-  function save(id: string) {
-    const tracks = a.saving();
-    core.collections.add(id, tracks); a.saving.set([]); creating.set(false);
-    toast.show({ title: "已存入本地歌单", tone: "success" });
+  async function save(id: string) {
+    if (savingBusy()) return;
+    const fromAlbum = isAlbumCollect();
+    const immediateTracks = a.saving();
+    if (!fromAlbum && !immediateTracks.length) return;
+    savingBusy.set(true);
+    try {
+      const tracks = fromAlbum ? await p.albumCollect!.resolveTracks() : immediateTracks;
+      if (!tracks.length) return;
+      core.collections.add(id, tracks);
+      closeSaving();
+      toast.show({ title: "已存入本地歌单", tone: "success" });
+    } catch (e) {
+      toast.show({ title: "存入失败", description: errorMessage(e), tone: "error" });
+    } finally {
+      savingBusy.set(false);
+    }
+  }
+  async function createAndSave() {
+    const title = name().trim();
+    if (!title || savingBusy()) return;
+    const fromAlbum = isAlbumCollect();
+    const immediateTracks = a.saving();
+    if (!fromAlbum && !immediateTracks.length) return;
+    savingBusy.set(true);
+    try {
+      const tracks = fromAlbum ? await p.albumCollect!.resolveTracks() : immediateTracks;
+      if (!tracks.length) return;
+      const id = core.collections.create(title);
+      core.collections.add(id, tracks);
+      name.set("");
+      closeSaving();
+      toast.show({ title: "已存入本地歌单", tone: "success" });
+    } catch (e) {
+      toast.show({ title: "存入失败", description: errorMessage(e), tone: "error" });
+    } finally {
+      savingBusy.set(false);
+    }
   }
   const activeTrack = () => a.track() ?? shown();
+  const pendingSaving = () => a.saving().length ? a.saving() : shownSaving();
   const liked = () => !!activeTrack() && a.liked().has(trackKey(activeTrack()!));
   const like = () => { const track = a.track(); if (!track) return; a.toggle(track); close(); };
   const append = () => act(t => core.player.append([t]), "已加入队列");
@@ -107,15 +168,39 @@ export function TrackMenus(p: { actions: Actions; palette?: PlaylistDetailPalett
   const openQueue = () => { close(); p.queue(); };
 
   const sheetBg = () => p.palette?.background ?? token("background");
-  const cardBg = () => p.palette?.secondary.background ?? token("mobile-search-surface");
-  const iconChipBg = () => p.palette?.background ?? token("background");
+  const cardBg = () => p.palette?.secondary.background ?? token("mobile-group-surface");
+  const iconChipBg = () => p.palette?.background ?? token("mobile-chip-surface");
   const fg = () => p.palette?.foreground ?? token("foreground");
   const muted = () => p.palette?.muted ?? token("muted-foreground");
   const divider = () => p.palette?.divider ?? token("border");
+  const accentBg = () => p.palette?.primary.background ?? token("primary");
+  const accentFg = () => p.palette?.primary.foreground ?? token("primary-foreground");
+  const accentInk = () => p.palette?.accentInk ?? token("primary");
+  const accentSoftBg = () => p.palette?.playingRow ?? token("primary-soft");
   const likeInk = () => p.palette?.accentInk ?? token("destructive");
   const likeBg = () => p.palette?.playingRow ?? (token("destructive").slice(0, 7) + "1a");
   // Concrete height detent lets the sheet know its exact bounds before frame 0, eliminating layout-jump flicker.
   const menuDetent = computed(() => ({ height: (p.remove ? 430 : 366) + safeArea().bottom }));
+  const saveDetents = computed<SheetDetent[]>(() => {
+    const contentHeight = 224 + Math.max(1, users().length) * 74;
+    const initial = Math.min(Math.max(324, contentHeight), Math.round(windowSize().height * 0.62)) + safeArea().bottom;
+    return [{ height: initial }, "large"];
+  });
+  const audiobookSaved = () => !!p.albumCollect?.isAudiobook();
+  const savingTitle = () => isAlbumCollect() ? "收藏专辑" : "存入本地歌单";
+  const savingCover = () => isAlbumCollect() ? (p.albumCollect?.cover ?? pendingSaving()[0]?.cover) : pendingSaving()[0]?.cover;
+  const savingSubtitle = () => {
+    if (isAlbumCollect()) {
+      return [p.albumCollect?.title, p.albumCollect?.subtitle].filter(Boolean).join(" · ");
+    }
+    const batch = pendingSaving();
+    if (!batch.length) return "";
+    if (batch.length === 1) {
+      const first = batch[0];
+      return [first.title, artistCredit(first.artists)].filter(Boolean).join(" · ");
+    }
+    return `已选 ${batch.length} 首歌曲`;
+  };
 
   return <><Sheet open={!!a.track()} title="歌曲操作" close={close} customHeading fixedDetent={menuDetent()} hideCancel surfaceColor={sheetBg()}>
     <If when={!!activeTrack()}><View>
@@ -169,13 +254,165 @@ export function TrackMenus(p: { actions: Actions; palette?: PlaylistDetailPalett
         </View>
       </If>
     </View></If></Sheet>
-    <Sheet list open={!!a.saving().length} title="存入本地歌单" surfaceColor={sheetBg()} close={() => { a.saving.set([]); creating.set(false); }}
-      trailing={<Button title="关闭" onPress={() => { a.saving.set([]); creating.set(false); }} />}>
-      <Button title="新建歌单" onPress={() => { name.set(""); creating.set(true); }} />
-      <If when={creating()}><TextField title="歌单名称" value={name()} change={name.set} /><Button title="创建并存入" disabled={!name().trim()} onPress={() => save(core.collections.create(name().trim()))} /></If>
-      <List class="flex-1" each={users()} estimatedItemSize={token("mobile-touch-target")} keyExtractor={c => c.id}>
-        {c => <Button title={c().title} onPress={() => save(c().id)} />}</List>
+    <Sheet list customHeading open={saveOpen()} title={savingTitle()} detents={saveDetents()} surfaceColor={sheetBg()} close={closeSaving}>
+      <View class="shrink-0 pt-6 pb-3.5 flex-row items-center gap-3">
+        <View style={{
+          borderRadius: 11,
+          boxShadow: [{ x: 0, y: 3, blur: 10, color: p.palette?.coverShadow ?? token("mobile-cover-shadow") }],
+        }}>
+          <View class="size-11 rounded-[11px] overflow-hidden"
+            style={{ borderWidth: 1 / pixelRatio(), borderColor: p.palette?.coverBorder ?? divider() }}>
+            <ShelfCover src={savingCover()} class="size-full" />
+          </View>
+        </View>
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text role="header" class="font-semibold" style={{ color: fg(), fontSize: 16, lineHeight: 21, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {savingTitle()}
+          </Text>
+          <If when={!!savingSubtitle()}>
+            <Text class="text-xs" style={{ color: muted(), numberOfLines: 1, textOverflow: "ellipsis", fontVariant: ["tabular-nums"] }}>
+              {savingSubtitle()}
+            </Text>
+          </If>
+        </View>
+        <Pressable accessibilityLabel="关闭收藏抽屉" onPress={closeSaving} hitSlop={6}
+          class={`size-8 shrink-0 rounded-full items-center justify-center active:opacity-60 ${focus}`}
+          style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+          <Icon name="close" class="size-3.5" tint={muted()} />
+        </Pressable>
+      </View>
+
+      <If when={creating()} else={
+        <If when={isAlbumCollect()} else={
+          <View class="shrink-0 mb-4 rounded-2xl overflow-hidden"
+            style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+            <Pressable accessibilityLabel="新建本地歌单" disabled={savingBusy()} onPress={() => { name.set(""); creating.set(true); }}
+              class={`min-h-[62px] px-3 py-2.5 flex-row items-center gap-3 active:opacity-60 disabled:opacity-40 ${focus}`}>
+              <View class="size-11 shrink-0 rounded-xl items-center justify-center"
+                style={{ backgroundColor: iconChipBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+                <Icon name="plus" class="size-[18px]" tint={accentInk()} />
+              </View>
+              <View class="flex-1 min-w-0 gap-0.5">
+                <Text class="text-[15px] font-semibold" style={{ color: fg(), numberOfLines: 1 }}>新建本地歌单</Text>
+                <Text class="text-xs" style={{ color: muted(), numberOfLines: 1 }}>创建后自动存入当前所选歌曲</Text>
+              </View>
+              <Icon name="right" class="size-3.5 opacity-55" tint={muted()} />
+            </Pressable>
+          </View>
+        }>
+          <View class="shrink-0 mb-3.5 flex-row items-center gap-2.5">
+            <Pressable accessibilityLabel={audiobookSaved() ? "已存入有声书，点击移出" : "存入有声书"}
+              onPress={() => { p.albumCollect?.toggleAudiobook(); closeSaving(); }}
+              class={`flex-1 h-[50px] px-3 rounded-2xl flex-row items-center justify-center gap-2 active:opacity-65 ${focus}`}
+              style={{
+                backgroundColor: audiobookSaved() ? accentSoftBg() : cardBg(),
+                borderWidth: 1 / pixelRatio(),
+                borderColor: audiobookSaved() ? accentInk().slice(0, 7) + "40" : divider(),
+              }}>
+              <Icon name={audiobookSaved() ? "bookmarkCheck" : "bookmark"} class="size-4 shrink-0" tint={accentInk()} />
+              <Text class="text-[14px] font-semibold" style={{ color: audiobookSaved() ? accentInk() : fg(), numberOfLines: 1 }}>
+                {audiobookSaved() ? "已存有声书" : "存入有声书"}
+              </Text>
+            </Pressable>
+            <Pressable accessibilityLabel="新建本地歌单" disabled={savingBusy()} onPress={() => { name.set(""); creating.set(true); }}
+              class={`flex-1 h-[50px] px-3 rounded-2xl flex-row items-center justify-center gap-2 active:opacity-60 disabled:opacity-40 ${focus}`}
+              style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+              <Icon name="plus" class="size-4 shrink-0" tint={accentInk()} />
+              <Text class="text-[14px] font-semibold" style={{ color: fg(), numberOfLines: 1 }}>新建本地歌单</Text>
+            </Pressable>
+          </View>
+        </If>
+      }>
+        <View class="shrink-0 mb-4 rounded-2xl overflow-hidden"
+          style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+          <View class="p-3.5 gap-3">
+            <View class="flex-row items-center justify-between">
+              <Text class="text-xs font-semibold" style={{ color: muted() }}>新建本地歌单</Text>
+              <Pressable accessibilityLabel="取消新建歌单" disabled={savingBusy()} onPress={() => { creating.set(false); name.set(""); }} hitSlop={8}
+                class={`h-6 justify-center active:opacity-60 disabled:opacity-40 ${focus}`}>
+                <Text class="text-xs font-medium" style={{ color: muted() }}>取消</Text>
+              </Pressable>
+            </View>
+            <Input accessibilityLabel="歌单名称" placeholder="输入歌单名称" value={name()} disabled={savingBusy()}
+              autoCapitalize="none" autoCorrect={false} returnKeyType="done"
+              onChange={e => name.set(e.value)} onSubmit={() => void createAndSave()}
+              class="h-11 rounded-xl px-3.5 text-sm"
+              style={{
+                backgroundColor: iconChipBg(),
+                color: fg(),
+                borderWidth: 1 / pixelRatio(),
+                borderColor: divider(),
+              }} />
+            <Pressable accessibilityLabel="创建并存入" disabled={!name().trim() || savingBusy()} onPress={() => void createAndSave()}
+              class={`h-11 rounded-full items-center justify-center active:opacity-70 disabled:opacity-40 ${focus}`}
+              style={{ backgroundColor: accentBg() }}>
+              <Text class="text-sm font-semibold" style={{ color: accentFg() }}>{savingBusy() ? "正在存入…" : "创建并存入"}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </If>
+
+      <If when={!creating()}>
+        <If when={users().length > 0} else={
+          <View class="flex-1 items-center justify-center py-6 gap-1">
+            <Text class="text-sm font-medium" style={{ color: muted() }}>还没有本地歌单</Text>
+            <Text class="text-xs opacity-75" style={{ color: muted() }}>点击上方新建一个，跨来源收藏喜欢的歌</Text>
+          </View>
+        }>
+          <View class="shrink-0 px-1 mb-2 flex-row items-center justify-between">
+            <Text role="header" class="text-xs font-medium" style={{ color: muted() }}>我的本地歌单</Text>
+            <Text class="text-xs" style={{ color: muted(), fontVariant: ["tabular-nums"] }}>{users().length} 个</Text>
+          </View>
+          <List class="flex-1" each={users()} estimatedItemSize={72} keyExtractor={c => c.id}>
+            {c => {
+              const covers = computed(() => { collections.revision(); return core.collections.artwork(c().id, true); });
+              const sources = computed(() => { collections.revision(); return core.collections.sources(c().id).length; });
+              const meta = () => {
+                const count = c().trackCount;
+                if (!count) return "空歌单";
+                return sources() > 0 ? `${count} 首 · ${sources()} 个来源` : `${count} 首`;
+              };
+              return <Pressable accessibilityLabel={`存入${c().title}，${meta()}`} disabled={savingBusy()} onPress={() => void save(c().id)}
+                class={`mb-2 min-h-[64px] rounded-2xl px-3 py-2.5 flex-row items-center gap-3 active:opacity-65 disabled:opacity-40 ${focus}`}
+                style={{ backgroundColor: cardBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+                <PlaylistThumb covers={covers()} bg={iconChipBg()} muted={muted()} border={divider()} />
+                <View class="flex-1 min-w-0 gap-0.5">
+                  <Text class="text-[15px] font-semibold" style={{ color: fg(), numberOfLines: 1, textOverflow: "ellipsis" }}>
+                    {c().title}
+                  </Text>
+                  <Text class="text-xs" style={{ color: muted(), numberOfLines: 1, textOverflow: "ellipsis", fontVariant: ["tabular-nums"] }}>
+                    {meta()}
+                  </Text>
+                </View>
+                <View class="size-8 shrink-0 rounded-full items-center justify-center"
+                  style={{ backgroundColor: iconChipBg(), borderWidth: 1 / pixelRatio(), borderColor: divider() }}>
+                  <Icon name="plus" class="size-3.5" tint={accentInk()} />
+                </View>
+              </Pressable>;
+            }}
+          </List>
+        </If>
+      </If>
     </Sheet></>;
+}
+
+function PlaylistThumb(p: { covers: (string | null)[]; bg: string; muted: string; border: string }) {
+  return <View class="size-11 shrink-0 rounded-xl overflow-hidden items-center justify-center"
+    style={{ backgroundColor: p.bg, borderWidth: 1 / pixelRatio(), borderColor: p.border }}>
+    <If when={p.covers.length >= 4} else={
+      <If when={!!p.covers[0]} else={<Icon name="playlist" class="size-[18px] opacity-70" tint={p.muted} />}>
+        <ShelfCover src={p.covers[0]} class="size-full" />
+      </If>
+    }>
+      <View class="size-full">
+        <Each of={[0, 2]}>{start =>
+          <View class="flex-1 flex-row gap-px">
+            <Each of={[0, 1]}>{i => <ShelfCover class="flex-1 h-full" src={p.covers[start() + i()]} />}</Each>
+          </View>
+        }</Each>
+      </View>
+    </If>
+  </View>;
 }
 
 function QuickActionTile(p: {

@@ -76,6 +76,8 @@ struct RadioSession {
 pub enum Command {
     StartRadio(String, Option<String>, Arc<dyn RadioProvider>),
     Play(Vec<Track>, i32),
+    /// Replace the queue and open the selected track directly at `position` seconds.
+    PlayAt(Vec<Track>, i32, f64),
     Toggle,
     Pause,
     Resume,
@@ -986,7 +988,7 @@ impl Actor {
         self.backend.set_volume(self.state.volume * if self.ducked { 0.2 } else { 1.0 });
     }
     fn command(&mut self, command: Command) -> Result<(), Error> {
-        if matches!(command, Command::Play(..) | Command::Jump(_) | Command::JumpIfQueue { .. }
+        if matches!(command, Command::Play(..) | Command::PlayAt(..) | Command::Jump(_) | Command::JumpIfQueue { .. }
             | Command::StartRadio(..) | Command::Toggle | Command::Pause | Command::Resume
             | Command::Stop | Command::Clear | Command::Next | Command::Previous) {
             self.interrupted = false;
@@ -1011,6 +1013,20 @@ impl Actor {
                 self.queue.replace(tracks, index);
                 self.publish(true);
                 self.start_current(0.0);
+            }
+            Command::PlayAt(tracks, index, position) => {
+                self.cancel_radio();
+                self.radio_tag = None;
+                self.failed = 0;
+                self.retry_count = 0;
+                self.queue.replace(tracks, index);
+                self.publish(true);
+                let start = if position.is_finite() && position > 0.0 {
+                    position
+                } else {
+                    0.0
+                };
+                self.start_current(start);
             }
             Command::Toggle => {
                 if matches!(self.state.status, Status::Playing | Status::Loading) {
