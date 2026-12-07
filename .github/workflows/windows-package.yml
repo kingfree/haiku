@@ -24,6 +24,15 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           Add-Content $env:GITHUB_PATH "$env:LOCALAPPDATA\nsh\bin"
 
+      # nsh signs the MSIX with signtool, which the Windows SDK installs outside PATH.
+      - name: Put signtool on PATH
+        shell: pwsh
+        run: |
+          $tool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -Last 1
+          if (-not $tool) { throw 'signtool not found in the Windows SDK' }
+          Add-Content $env:GITHUB_PATH $tool.DirectoryName
+
       - name: Write the signing certificate
         shell: pwsh
         env:
@@ -45,5 +54,6 @@ jobs:
           name: haiku-windows-msix
           path: |
             .nsh/out/**/*.msix
+            .nsh/out/**/*-setup.exe
             certs/haiku.cer
           if-no-files-found: error
