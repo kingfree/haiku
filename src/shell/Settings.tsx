@@ -7,6 +7,7 @@ import { ScrapeSettings } from "./ScrapeSettings";
 import { DownloadSettings } from "./DownloadSettings";
 import { SyncSettings } from "./SyncSettings";
 import { StorageSettings } from "./StorageSettings";
+import { LocalLibrarySettings } from "./LocalLibrarySettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { OtherSettings } from "./Diagnostics";
 import { effect, Scroll, signal, Text, View } from "nsh";
@@ -24,6 +25,7 @@ const categories = [
   { label: "外观", icon: "palette" },
   { label: "播放", icon: "play" }, { label: "歌词", icon: "captions" },
   { label: "下载", icon: "download" }, { label: "存储", icon: "folder" },
+  { label: "本地曲库", icon: "music" },
   { label: "插件", icon: "plug" },
   { label: "同步", icon: "sync" }, { label: "快捷键", icon: "keyboard" },
   { label: "其他", icon: "settings" },
@@ -78,6 +80,7 @@ export function Settings(props: { open: boolean; onClose: () => void; appearance
           <If when={selected() === "同步"}><View class="w-full flex-col"><SyncSettings settings={settings} /></View></If>
           <If when={selected() === "下载"}><View class="w-full flex-col"><DownloadSettings initialDirectory={props.initialDownloadDirectory} settings={settings} /></View></If>
           <If when={selected() === "歌词"}><View class="w-full flex-col"><LyricsSettings settings={settings} /></View></If>
+          <If when={selected() === "本地曲库" && !!settings.core()}><View class="w-full flex-col"><LocalLibrarySettings core={settings.core()!} /></View></If>
           <View class="w-full flex-col" style={{ display: selected() === "播放" ? "flex" : "none" }}><PlaybackSettings settings={settings} /></View>
           <View class="w-full flex-col gap-5" style={{ display: selected() === "存储" ? "flex" : "none" }}>
             <StorageSettings settings={settings} />
@@ -89,7 +92,7 @@ export function Settings(props: { open: boolean; onClose: () => void; appearance
         <If when={!!plugins.error() || !!plugins.core.error()}><Text class="text-sm text-destructive">{plugins.error() || String(plugins.core.error())}</Text></If>
         <If when={selected() === "快捷键" && !!settings.core()}><View class="w-full flex-col"><ShortcutSettings core={settings.core()!} initialConflict={props.initialShortcutConflict} /></View></If>
         <If when={selected() === "其他" && !!settings.core()}><View class="w-full flex-col"><OtherSettings core={settings.core()!} settings={settings} initialLogs={props.initialLogs} backupPath={props.backupPath} initialBackupDialog={props.initialBackupDialog} /></View></If>
-        <View class="w-full flex-col" style={{ display: ["外观", "播放", "歌词", "下载", "存储", "插件", "其他", "同步", "快捷键"].includes(selected()) ? "none" : "flex" }}>
+        <View class="w-full flex-col" style={{ display: ["外观", "播放", "歌词", "下载", "存储", "本地曲库", "插件", "其他", "同步", "快捷键"].includes(selected()) ? "none" : "flex" }}>
           <Text class="text-sm text-muted-foreground">此分类将在对应功能接入后提供。</Text>
         </View>
       </Scroll>

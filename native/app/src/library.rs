@@ -369,6 +369,25 @@ impl LibraryService {
             .map_err(|e| error(e.to_string()))?
             .map_err(error)
     }
+    /// One local track's cover, downscaled to `size` and inlined as a data URL.
+    ///
+    /// A local cover is a disk path, and the host grants no image for an arbitrary path, so
+    /// TSX cannot draw it directly; reading and inlining it here is what makes it visible.
+    pub async fn cover_data_url(
+        this: Instance<Self>,
+        id: String,
+        size: u32,
+    ) -> Result<String, JsError> {
+        let library = this.with(|s| s.bridge.library.clone());
+        let cover = blocking(move || library.track(&id).and_then(|t| t.cover))
+            .await
+            .map_err(|e| error(e.to_string()))?
+            .ok_or_else(|| error("这首曲目没有封面".into()))?;
+        blocking(move || local_cover_data_url(&cover, size))
+            .await
+            .map_err(|e| error(e.to_string()))?
+            .map_err(error)
+    }
     /// Play a source's complete current result starting at the given ID.
     pub async fn play_source(this: Instance<Self>, handle: u32, id: String) -> Result<(), JsError> {
         let source = track_source::get(handle).ok_or_else(|| error("查询已释放".into()))?;
@@ -387,4 +406,23 @@ impl LibraryService {
             .await
             .map_err(js_error)
     }
+}
+
+/// Read a local cover file, fit it into `size` and encode it as a PNG data URL.
+fn local_cover_data_url(cover: &str, size: u32) -> Result<String, String> {
+    use base64::Engine as _;
+    if cover.starts_with("http") {
+        return Ok(cover.to_owned());
+    }
+    let path = cover.strip_prefix("file://").unwrap_or(cover);
+    let image = image::open(path).map_err(|e| format!("无法读取封面 {path}：{e}"))?;
+    let image = image.thumbnail(size, size);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .map_err(|e| format!("无法编码封面 {path}：{e}"))?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes.into_inner())
+    ))
 }
