@@ -8,7 +8,7 @@ use haiku_playback::Command;
 use nsh_base::{PopoverEvent, SliderValue, popover, slider, theme};
 #[cfg(target_os = "macos")]
 use nsh_core::element::NativeEvent;
-use nsh_core::{element::AnyElement, geometry::Axis, prelude::*};
+use nsh_core::{element::AnyElement, prelude::*};
 #[cfg(target_os = "macos")]
 use serde_json::json;
 #[cfg(target_os = "macos")]
@@ -224,13 +224,13 @@ pub(crate) fn controls() -> (AnyElement, AnyElement) {
             open.set(value.then_some(Popup::Volume));
         })
         .trigger(compact_surface_control("音量", "volume", false.into()))
-        .child(view().w_12().items_center().gap_3()
-            .child(slider().axis(Axis::Vertical).h_36().w_6().min(0.).max(1.).step(0.01)
+        .child(view().flex_row().items_center().gap_3()
+            .child(slider().w(px(140.)).h_4().min(0.).max(1.).step(0.01)
                 .value(move || Some(SliderValue::Single(state.with(|s| s.volume))))
                 .accessibility_label("播放音量")
-                .track_class("w-1 rounded-full bg-muted")
-                .range_class("w-1 rounded-full bg-foreground")
-                .indicator_class("w-1 bg-foreground")
+                .track_class("h-4 justify-center")
+                .range_class("h-1 rounded-full bg-foreground")
+                .indicator_class("h-1 rounded-full bg-muted")
                 .thumb_class("size-3 rounded-full bg-foreground border border-border focus-visible:outline-2 focus-visible:outline-ring")
                 .on_change(move |v: &SliderValue| send(&volume_c, Command::SetVolume(v.start()))))
             .child(text(move || format!("{:.0}%", state.with(|s| s.volume) * 100.))
