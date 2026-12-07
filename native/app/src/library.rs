@@ -369,6 +369,30 @@ impl LibraryService {
             .map_err(|e| error(e.to_string()))?
             .map_err(error)
     }
+    /// Repair Latin-1 mojibake in the given tracks' tags; overrides stay reversible.
+    pub async fn repair_encoding(
+        this: Instance<Self>,
+        ids: Vec<String>,
+    ) -> Result<JsonValue, JsError> {
+        let library = this.with(|s| s.bridge.library.clone());
+        blocking(move || library.repair_encoding(&ids))
+            .await
+            .map_err(|e| error(e.to_string()))?
+            .map(|report| value(&report))
+            .map_err(error)
+    }
+    /// The same repair for every indexed track.
+    pub async fn repair_all_encoding(this: Instance<Self>) -> Result<JsonValue, JsError> {
+        let library = this.with(|s| s.bridge.library.clone());
+        blocking(move || {
+            let ids = library.all_ids();
+            library.repair_encoding(&ids)
+        })
+        .await
+        .map_err(|e| error(e.to_string()))?
+        .map(|report| value(&report))
+        .map_err(error)
+    }
     /// One local track's cover, downscaled to `size` and inlined as a data URL.
     ///
     /// A local cover is a disk path, and the host grants no image for an arbitrary path, so

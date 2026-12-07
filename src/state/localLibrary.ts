@@ -16,6 +16,8 @@ export function localLibrary(core: Core) {
   const roots = signal(core.library.roots());
   const busy = signal(false);
   const error = signal("");
+  const repairing = signal(false);
+  const repaired = signal<{ checked: number; repaired: number } | null>(null);
 
   cleanup(core.library.onProgress(next => snapshot.set(next as LibrarySnapshot)));
   cleanup(core.library.onChanged(next => {
@@ -53,5 +55,13 @@ export function localLibrary(core: Core) {
     });
   }
 
-  return { snapshot, roots, busy, error, addFolders, rescan, removeRoot, cancel: () => core.library.cancel() };
+  /** 修复整库标签编码：乱码文本还原成真实编码，保存为可重置的应用内覆盖。 */
+  async function repairAll() {
+    repairing.set(true); error.set("");
+    try { repaired.set(await core.library.repairAllEncoding() as { checked: number; repaired: number }); }
+    catch (e) { error.set(String(e)); }
+    finally { repairing.set(false); }
+  }
+
+  return { snapshot, roots, busy, error, repairing, repaired, addFolders, rescan, removeRoot, repairAll, cancel: () => core.library.cancel() };
 }

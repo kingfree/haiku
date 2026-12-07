@@ -1,5 +1,5 @@
 //! Persistent local library. The index is disposable; sparse overrides are authoritative.
-use crate::{local_scan, tags::{AudioTags, write_tag}};
+use crate::{local_scan, repair, tags::{AudioTags, write_tag}};
 use haiku_model::{Album, Artist, EntityRef, Track};
 use haiku_store::json_file;
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,9 @@ fn from_scan(t: local_scan::ScannedTrack) -> Track {
     track
 }
 
+/// 标签编码修复的结果：检查了多少首、实际改了多少首。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RepairReport { pub checked: usize, pub repaired: usize }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Progress { pub scanned: u32, pub total: u32, pub current: String }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -172,6 +175,45 @@ impl Library {
         for id in ids { next.remove(id); }
         json_file::write(&self.0.dir.join("overrides.json"), &next).map_err(|e| e.to_string())?;
         data.overrides = next; drop(data); self.changed(); Ok(())
+    }
+    /// Every indexed track ID, for library-wide maintenance.
+    pub fn all_ids(&self) -> Vec<String> { self.0.data.lock().unwrap().index.keys().cloned().collect() }
+    /// Repair Latin-1 mojibake in the given tracks' tags as in-app overrides, so a wrong
+    /// guess is undone by reset rather than by rewriting the audio files.
+    ///
+    /// Every patch is collected first and committed with one `overrides.json` write: a
+    /// library-wide repair would otherwise rewrite the whole file once per track.
+    pub fn repair_encoding(&self, ids: &[String]) -> Result<RepairReport> {
+        let mut report = RepairReport::default();
+        let mut patches: Vec<(String, Patch)> = Vec::new();
+        {
+            let data = self.0.data.lock().unwrap();
+            for id in ids {
+                let Some(track) = Self::effective(&data, id) else { continue };
+                report.checked += 1;
+                let mut patch = Patch::default();
+                if let Some(title) = repair::repair_text(&track.title) { patch.title = Some(title); }
+                let artists = artist_names(&track);
+                let repaired: Vec<_> = artists.iter().map(|a| repair::repair_text(a).unwrap_or_else(|| a.clone())).collect();
+                if repaired != artists { patch.artists = Some(repaired); }
+                if let Some(album) = track.album.as_ref().and_then(|a| repair::repair_text(&a.title)) { patch.album = Some(album); }
+                if let Some(album_artist) = extra_string(&track, "album_artist").and_then(|a| repair::repair_text(&a)) { patch.album_artist = Some(album_artist); }
+                if patch != Patch::default() && patch.validate().is_ok() { patches.push((id.clone(), patch)); }
+            }
+        }
+        if patches.is_empty() { return Ok(report); }
+        let mut data = self.0.data.lock().unwrap();
+        let mut next = data.overrides.clone();
+        for (id, patch) in patches {
+            let Some(original) = data.index.get(&id) else { continue };
+            let entry = next.entry(id.clone()).or_default();
+            entry.merge_sparse(&patch, original);
+            if *entry == Patch::default() { next.remove(&id); }
+            report.repaired += 1;
+        }
+        json_file::write(&self.0.dir.join("overrides.json"), &next).map_err(|e| e.to_string())?;
+        data.overrides = next; drop(data); self.changed();
+        Ok(report)
     }
     pub fn write_tags(&self, ids: &[String]) -> Vec<String> {
         let mut errors = Vec::new();

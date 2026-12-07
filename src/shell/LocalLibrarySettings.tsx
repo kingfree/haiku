@@ -2,6 +2,7 @@ import { cleanup, Image, resource, signal, Text, token, View } from "nsh";
 import { TrackList, type Core } from "haiku/native";
 import { mirrorCore } from "../state/core";
 import { localLibrary } from "../state/localLibrary";
+import { TrackEditor } from "../pages/TrackEditor";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/LibraryControls";
 import { SettingCardBlock, SettingSection, SettingSelect } from "../ui/SettingsControls";
@@ -26,6 +27,7 @@ export function LocalLibrarySettings(props: { core: Core }) {
   const player = mirrorCore(props.core).player;
   const query = signal({ search: "", sort: "title", descending: false });
   const selectedId = signal<string | null>(null);
+  const editing = signal<string[] | null>(null);
   // 句柄只建一次；之后的搜索与排序原地改查询，列表保留选择与滚动位置。
   let retained: number | undefined;
   const handle = resource(() => query(), async (next) => {
@@ -36,9 +38,10 @@ export function LocalLibrarySettings(props: { core: Core }) {
   cleanup(() => { if (retained !== undefined) void props.core.library.releaseQuery(retained); });
 
   const snapshot = () => library.snapshot();
-  const selected = () => (selectedId() ? props.core.library.track(selectedId()!) as any : null);
+  // 读一次 snapshot：编辑或扫描改写索引后，卡片随 revision 重新取有效元数据。
+  const selected = () => { library.snapshot(); return selectedId() ? props.core.library.track(selectedId()!) as any : null; };
   // 本地封面是磁盘路径，宿主不为任意路径授权图片；由 Rust 缩放后内联成 data URL 才画得出来。
-  const cover = resource(() => selectedId(), async (id) => (id ? await props.core.library.coverDataUrl(id, 256) : null));
+  const cover = resource(() => [selectedId(), library.snapshot().revision] as const, async ([id]) => (id ? await props.core.library.coverDataUrl(id, 256) : null));
   const rows = () => Math.min(Math.max(snapshot().report.count, 1), 10);
   /** 从选中曲目开始播放当前筛选结果；设置是模态表面，列表的双击与回车在这里不触发。 */
   const play = () => {
@@ -94,7 +97,19 @@ export function LocalLibrarySettings(props: { core: Core }) {
       </SettingCardBlock>
     </SettingSection>
 
-    <SettingSection title="曲目" description="选中曲目查看它的封面与文件路径，可从该曲目开始播放。">
+    <SettingSection title="标签修复" description="把按 Latin-1 读入的乱码标签还原成真实编码，保存为应用内覆盖；可在曲目编辑里「重置」撤销。">
+      <SettingCardBlock>
+        <View class="flex-row items-center justify-between gap-2">
+          <Text class="text-xs text-muted-foreground">
+            {library.repaired() ? `已检查 ${library.repaired()!.checked} 首，修复 ${library.repaired()!.repaired} 首` : "尚未修复"}
+          </Text>
+          <Button label="修复标签编码" size="sm" loading={library.repairing()}
+            disabled={library.busy() || !snapshot().report.count} onPress={() => void library.repairAll()} />
+        </View>
+      </SettingCardBlock>
+    </SettingSection>
+
+    <SettingSection title="曲目" description="选中曲目查看它的封面与文件路径，可播放或编辑元数据。">
       <SettingCardBlock>
         <View class="flex-row items-end gap-2">
           <View class="flex-1">
@@ -120,7 +135,10 @@ export function LocalLibrarySettings(props: { core: Core }) {
               </Text>
               <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{displayRoot(selected().id)}</Text>
             </View>
-            <Button label="播放" size="sm" variant="primary" onPress={play} />
+            <View class="flex-col gap-2">
+              <Button label="播放" size="sm" variant="primary" onPress={play} />
+              <Button label="编辑…" size="sm" onPress={() => editing.set([selectedId()!])} />
+            </View>
           </View>
         </SettingCardBlock>
       </If>
@@ -137,6 +155,8 @@ export function LocalLibrarySettings(props: { core: Core }) {
         </View>
       </If>
     </SettingSection>
+
+    <If when={!!editing()}><TrackEditor core={props.core} ids={editing()!} onClose={() => editing.set(null)} /></If>
 
     <If when={!!library.error()}><Text class="text-sm text-destructive">{library.error()}</Text></If>
   </View>;
