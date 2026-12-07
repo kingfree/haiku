@@ -7,6 +7,7 @@ export const destinations = [
   { id: "home", label: "推荐", icon: "home", group: "发现", title: "让音乐在这里相遇", description: "推荐内容将在来源插件接入后提供。" },
   { id: "categories", label: "分类", icon: "grid", group: "发现", title: "发现不同的音乐", description: "分类浏览将在来源插件接入后提供。" },
   { id: "search", label: "搜索", icon: "search", group: "发现", title: "搜索", description: "搜索音乐、歌手或节目" },
+  { id: "local", label: "本地曲库", icon: "music", group: "本地", title: "本地曲库", description: "导入到本机的音乐文件。" },
   { id: "favorites", label: "喜欢", icon: "heart", group: "音乐库", title: "喜欢", description: "点击底栏的喜欢按钮，或在曲目菜单中选择喜欢。" },
   { id: "playlists", label: "歌单", icon: "playlist", group: "歌单", title: "歌单", description: "把音乐放在一起。" },
   { id: "downloads", label: "下载", icon: "download", group: "工具", title: "让音乐随时相伴", description: "下载管理将在下载功能接入后提供。" },

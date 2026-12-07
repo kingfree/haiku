@@ -9,6 +9,7 @@ import { CommandTrigger } from "../ui/SearchField";
 import { SidebarChrome, ShellFrame, ShellSidebar, NavigationBar, NavigationLayoutContext, WindowPanel, WindowControls, drawsWindowControls, roundedWindow } from "../ui/Chrome";
 import { PlaceholderPage } from "../pages/PlaceholderPage";
 import { CollectionPage } from "../pages/CollectionPage";
+import { LocalLibraryPage } from "../pages/LocalLibraryPage";
 import { CollectionsBrowser, PlaylistSidebar } from "../pages/CollectionsBrowser";
 import { DownloadsPage } from "../pages/DownloadsPage";
 import { SourceLibraryPage } from "../pages/SourceLibraryPage";
@@ -204,6 +205,7 @@ export function AppShell(props: {
     home: ["首页", "发现", "home", "discover"],
     categories: ["流派", "歌单分类", "categories", "genres"],
     favorites: ["收藏", "红心", "favorites", "liked"],
+    local: ["本地", "曲库", "导入", "local", "library"],
   };
   const modeKeywords: Record<AppearanceMode, string[]> = {
     system: ["外观", "主题", "自动", "system", "auto", "theme"],
@@ -357,6 +359,13 @@ export function AppShell(props: {
               selected={nav.current().kind === page.id}
               onPress={() => nav.navigate({ kind: page.id })} />)}
         </View>
+        <View class="gap-(--navigation-row-gap)">
+          <SectionLabel label="本地" />
+          {destinations.filter((page) => page.group === "本地").map((page) =>
+            <SidebarItem testID={`nav-${page.id}`} icon={page.icon} label={page.label}
+              selected={nav.current().kind === page.id}
+              onPress={() => nav.navigate({ kind: page.id })} />)}
+        </View>
         <If when={!!core()}><PlaylistSidebar core={core()!} snapshot={plugins.value()} current={nav.current()} navigate={nav.navigate} /></If>
       </View>
       {/* Equal left and bottom insets; with developer mode on, a long press on settings opens developer tools. */}
@@ -368,12 +377,13 @@ export function AppShell(props: {
     <WindowPanel>
       <If when={!floatingNavigation}>{navigationBar()}</If>
       <View class="flex-1 min-h-0" style={{ paddingTop: navigationLayout.inset() }}>
-        {destinations.filter((page) => !["home", "categories", "search", "favorites", "playlists", "downloads"].includes(page.id)).map((page) => <PlaceholderPage page={page} active={nav.current().kind === page.id} />)}
+        {destinations.filter((page) => !["home", "categories", "search", "favorites", "playlists", "downloads", "local"].includes(page.id)).map((page) => <PlaceholderPage page={page} active={nav.current().kind === page.id} />)}
         <If when={!!core()}>
           <HomePage core={core()!} active={nav.current().kind==="home"} snapshot={plugins.value()} route={nav.current()} navigate={nav.navigate} settings={showSettings} />
           <CategoriesPage core={core()!} active={nav.current().kind==="categories"} snapshot={plugins.value()} route={nav.current()} navigate={nav.navigate} settings={showSettings} />
           <SearchPage core={core()!} active={nav.current().kind==="search"} snapshot={plugins.value()} request={searchRequest()} navigate={nav.navigate} settings={showSettings} />
           <DownloadsPage core={core()!} active={nav.current().kind === "downloads"} />
+          <LocalLibraryPage core={core()!} active={nav.current().kind === "local"} settings={showSettings} />
           <CollectionPage core={core()!} id="__liked__" active={nav.current().kind === "favorites"} onDeleted={() => nav.navigate({ kind: "favorites" })} />
           <CollectionsBrowser core={core()!} active={nav.current().kind === "playlists"} navigate={nav.navigate} />
           <Each of={nav.history().filter((route, index, routes) => route.kind === "playlist"
