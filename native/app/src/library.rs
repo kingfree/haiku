@@ -407,10 +407,13 @@ impl LibraryService {
             .await
             .map_err(|e| error(e.to_string()))?
             .ok_or_else(|| error("这首曲目没有封面".into()))?;
-        blocking(move || local_cover_data_url(&cover, size))
-            .await
-            .map_err(|e| error(e.to_string()))?
-            .map_err(error)
+        blocking(move || {
+            crate::sources::local_cover_data_url(&cover, size)
+                .ok_or_else(|| format!("无法读取封面 {cover}"))
+        })
+        .await
+        .map_err(|e| error(e.to_string()))?
+        .map_err(error)
     }
     /// Play a source's complete current result starting at the given ID.
     pub async fn play_source(this: Instance<Self>, handle: u32, id: String) -> Result<(), JsError> {
@@ -432,21 +435,3 @@ impl LibraryService {
     }
 }
 
-/// Read a local cover file, fit it into `size` and encode it as a PNG data URL.
-fn local_cover_data_url(cover: &str, size: u32) -> Result<String, String> {
-    use base64::Engine as _;
-    if cover.starts_with("http") {
-        return Ok(cover.to_owned());
-    }
-    let path = cover.strip_prefix("file://").unwrap_or(cover);
-    let image = image::open(path).map_err(|e| format!("无法读取封面 {path}：{e}"))?;
-    let image = image.thumbnail(size, size);
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    image
-        .write_to(&mut bytes, image::ImageFormat::Png)
-        .map_err(|e| format!("无法编码封面 {path}：{e}"))?;
-    Ok(format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes.into_inner())
-    ))
-}

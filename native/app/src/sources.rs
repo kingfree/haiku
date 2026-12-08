@@ -215,7 +215,7 @@ pub(crate) fn project_covers(
                     .and_then(|v| v.as_str())
                     .map(str::to_owned)
                 {
-                    let url = cover_url(host, &source, &template, target);
+                    let url = ui_cover_url(host, &source, &template, target);
                     if template.contains("{size}") {
                         object.insert("coverTemplate".into(), serde_json::json!(template));
                     }
@@ -260,6 +260,55 @@ pub(crate) fn restore_covers(value: &mut serde_json::Value) {
         }
         _ => {}
     }
+}
+
+/// The cover URL TSX draws: a local cover is a disk path the host grants no image for, so it
+/// is inlined; every other source resolves as before. Native consumers keep using `cover_url`,
+/// which hands the platform a path it can load itself.
+pub(crate) fn ui_cover_url(host: &Host, source: &str, template: &str, target: u32) -> String {
+    if source == "local" && !template.starts_with("http") {
+        if let Some(url) = local_cover_data_url(template, target) {
+            return url;
+        }
+    }
+    cover_url(host, source, template, target)
+}
+
+/// Read a local cover file, fit it into `size` and encode it as a PNG data URL.
+///
+/// The result is cached by path, length and mtime: the player republishes its queue often, and
+/// a changed file simply misses the cache.
+pub(crate) fn local_cover_data_url(cover: &str, size: u32) -> Option<String> {
+    use base64::Engine as _;
+    let path = cover.strip_prefix("file://").unwrap_or(cover);
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+    let key = (path.to_owned(), meta.len(), mtime, size);
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<(String, u64, u64, u32), String>>,
+    > = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(url) = cache.lock().ok()?.get(&key) {
+        return Some(url.clone());
+    }
+    let image = image::open(path).ok()?.thumbnail(size, size);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).ok()?;
+    let url = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes.into_inner())
+    );
+    let mut entries = cache.lock().ok()?;
+    if entries.len() >= 512 {
+        entries.clear();
+    }
+    entries.insert(key, url.clone());
+    Some(url)
 }
 
 pub(crate) fn cover_url(host: &Host, source: &str, template: &str, target: u32) -> String {

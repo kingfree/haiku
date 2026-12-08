@@ -374,7 +374,7 @@ impl CollectionsService {
             .zip(tracks)
             .map(|(image, track)| {
                 image.map(|image| {
-                    crate::sources::cover_url(
+                    crate::sources::ui_cover_url(
                         &self.bridge.core.source_host,
                         &track.source,
                         &image,

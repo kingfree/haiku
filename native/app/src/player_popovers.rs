@@ -182,7 +182,7 @@ pub(crate) fn controls() -> (AnyElement, AnyElement) {
                                 });
                                 let host = p.bridge.source_host.clone();
                                 track.cover = track.cover.map(|url| {
-                                    crate::sources::cover_url(&host, &track.source, &url, 80)
+                                    crate::sources::ui_cover_url(&host, &track.source, &url, 80)
                                 });
                                 let root = p.bridge.artwork_root.clone();
                                 let limit = limit.clone();
@@ -265,7 +265,7 @@ pub(crate) fn controls() -> (AnyElement, AnyElement) {
                 let active = move || state.with(|s| s.index >= 0 && s.index as usize == at.index());
                 let host = host.clone();
                 let cover = computed(move || track.with(|t| t.as_ref().and_then(|t| t.cover.as_ref()
-                    .map(|url| crate::sources::cover_url(&host, &t.source, url, 80))).unwrap_or_default()));
+                    .map(|url| crate::sources::ui_cover_url(&host, &t.source, url, 80))).unwrap_or_default()));
                 view().h_14().flex_row().items_center().gap_2()
                     .child(nsh_base::button().flex_1().min_w_0().h_full().flex_row().items_center().gap_3().px_2()
                         .accessibility_label(move || Some(track.with(|t| t.as_ref().map(|t| format!("播放 {}", t.title)).unwrap_or_default()).into()))

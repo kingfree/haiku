@@ -792,7 +792,7 @@ fn detail_list(
             let cover = computed(move || track.with(|t| t.as_ref().and_then(|t| {
                 let url = t.cover.as_ref()?;
                 Some(crate::presentation::get().map(|p|
-                    crate::sources::cover_url(&p.bridge.source_host, &t.source, url, 36)
+                    crate::sources::ui_cover_url(&p.bridge.source_host, &t.source, url, 36)
                 ).unwrap_or_else(|| url.clone()))
             })).unwrap_or_default());
             let row = view()
