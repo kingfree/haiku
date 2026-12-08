@@ -620,6 +620,11 @@ pub(crate) fn compact_like_button(dark: impl Into<Prop<bool>>) -> impl IntoEleme
     sized_like_button(dark.into(), true)
 }
 
+/// The same control at the now-playing presentation's own size and tint.
+pub(crate) fn like_button(dark: impl Into<Prop<bool>>) -> impl IntoElement {
+    sized_like_button(dark.into(), false)
+}
+
 fn sized_like_button(dark: Prop<bool>, compact: bool) -> impl IntoElement {
     let p = crate::presentation::get().expect("Core.open");
     let track = p.track;

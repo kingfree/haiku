@@ -13,13 +13,26 @@ pub(crate) fn metadata(p: Rc<Presentation>, cx: Scope<NowPlayingEvent>) -> impl 
     view()
         .px_3()
         .gap_2()
-        .flex_shrink_0()
+        .min_w_0()
         .child(
-            text(move || track.with(|t| t.as_ref().map(|t| t.title.clone()).unwrap_or_default()))
-                .test_id("now-playing-title")
-                .text_size(px(26.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || theme().color("now-playing-foreground").unwrap()),
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    text(move || {
+                        track.with(|t| t.as_ref().map(|t| t.title.clone()).unwrap_or_default())
+                    })
+                    .test_id("now-playing-title")
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(26.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(move || theme().color("now-playing-foreground").unwrap()),
+                )
+                // The like control follows the title, as the dock's follows the song name.
+                .child(crate::collections::like_button(true)),
         )
         .child(
             view()
